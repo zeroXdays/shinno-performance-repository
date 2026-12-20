@@ -28,6 +28,8 @@
 	<string>public.app-category.utilities</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shinno Sync uses your speed to change light brightness while Speed Drive is on. Location stays on this iPhone.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Shinno Sync needs Bluetooth to find and control your Shinno RGB lighting kits.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

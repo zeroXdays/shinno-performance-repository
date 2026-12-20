@@ -10,6 +10,22 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section {
+                    Text("Speed Drive")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                    Toggle(isOn: $garage.settings.speedDrive) {
+                        settingLabel(
+                            "Use phone speed",
+                            "Changes brightness from GPS speed. Touching Color takes over until the speed band changes."
+                        )
+                    }
+                    Text("Parked 25% · City 50% · Highway 100%")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
                     Text("Bluetooth")
                         .font(.caption)
                         .foregroundStyle(.secondary)

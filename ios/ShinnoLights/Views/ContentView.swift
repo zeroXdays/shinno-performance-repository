@@ -1,4 +1,5 @@
 import CoreBluetooth
+import CoreLocation
 import SwiftUI
 import UIKit
 
@@ -63,9 +64,15 @@ struct ContentView: View {
             SettingsView()
                 .environmentObject(garage)
         }
-        .onAppear { garage.hub.startScan() }
+        .onAppear {
+            garage.hub.startScan()
+            SpeedDriveMonitor.shared.sync(garage: garage)
+        }
         .onChange(of: tab) { _, _ in
             garage.hub.startScan()
+        }
+        .onChange(of: garage.settings.speedDrive) { _, _ in
+            SpeedDriveMonitor.shared.sync(garage: garage)
         }
     }
 }
@@ -197,6 +204,7 @@ struct EmptyGarageCard: View {
 
 struct ColorScreen: View {
     @EnvironmentObject var garage: GarageStore
+    @ObservedObject private var speedDrive = SpeedDriveMonitor.shared
     @Binding var tab: AppTab
 
     var live: PairedController? { garage.selected.first }
@@ -206,6 +214,22 @@ struct ColorScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if garage.settings.speedDrive {
+                HStack {
+                    Text("Speed Drive")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text(speedDrive.label)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(shinnoRed.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+            }
+
             VehicleStageView()
                 .environmentObject(garage)
                 .padding(.horizontal, 16)
@@ -265,14 +289,40 @@ struct ColorScreen: View {
                                 Slider(
                                     value: Binding(
                                         get: { Double(live?.brightness ?? 80) },
-                                        set: { garage.setBrightness(Int($0)) }
+                                        set: {
+                                            SpeedDriveMonitor.shared.noteManualChange()
+                                            garage.setBrightness(Int($0))
+                                        }
                                     ),
                                     in: 1...100
                                 )
                                 .tint(shinnoRed)
+                                HStack(spacing: 8) {
+                                    ForEach([25, 50, 75, 100], id: \.self) { preset in
+                                        Button {
+                                            SpeedDriveMonitor.shared.noteManualChange()
+                                            garage.setBrightness(preset)
+                                        } label: {
+                                            Text("\(preset)%")
+                                                .font(.caption.weight(.semibold))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 8)
+                                                .background(
+                                                    (live?.brightness == preset ? Color.white : Color.white.opacity(0.08)),
+                                                    in: Capsule()
+                                                )
+                                                .foregroundStyle(live?.brightness == preset ? Color.black : Color.white.opacity(0.8))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
                             }
                             .padding(.horizontal, 4)
                         }
+                        HexColorField(
+                            color: live?.color ?? RGB(r: 196, g: 18, b: 32),
+                            onCommit: { garage.setColor($0) }
+                        )
                         Text("Drag to preview · release to set on the kit")
                             .font(.caption2)
                             .foregroundStyle(Color.white.opacity(0.4))
@@ -280,11 +330,11 @@ struct ColorScreen: View {
                         HStack(spacing: 8) {
                             ForEach(Self.swatches, id: \.self) { swatch in
                                 Button { garage.setColor(swatch) } label: {
-                                    HexCell()
+                                    Circle()
                                         .fill(swatch.color)
                                         .frame(width: 28, height: 28)
                                         .overlay(
-                                            HexCell()
+                                            Circle()
                                                 .stroke(.white.opacity(live?.color == swatch ? 0.95 : 0.22), lineWidth: live?.color == swatch ? 2 : 1)
                                         )
                                         .shadow(color: live?.color == swatch ? swatch.color.opacity(0.7) : .clear, radius: 6)
@@ -582,16 +632,16 @@ struct ModesScreen: View {
                                             .minimumScaleFactor(0.75)
                                             .frame(minHeight: 24, alignment: .top)
                                     }
-                                    .padding(.vertical, 4)
-                                    .padding(.horizontal, 2)
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 4)
                                     .frame(maxWidth: .infinity)
-                                    // No fill — LEDs + colour strip carry the look; selected gets a light red ring only.
+                                    .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                                             .stroke(
                                                 live?.effectId == effect.id && garage.activePathId == nil
-                                                    ? shinnoRed.opacity(0.7)
-                                                    : Color.clear,
+                                                    ? shinnoRed.opacity(0.85)
+                                                    : Color.white.opacity(0.08),
                                                 lineWidth: 1.5
                                             )
                                     )
@@ -845,6 +895,7 @@ struct DevicesScreen: View {
                                         Text(zone.title).tag(zone)
                                     }
                                 }
+                                sidePicker(for: controller)
                                 HStack {
                                     Text(controller.advertisedName)
                                         .font(.caption)
@@ -880,5 +931,151 @@ struct DevicesScreen: View {
             }
             .navigationTitle("Devices")
         }
+    }
+
+    @ViewBuilder
+    private func sidePicker(for controller: PairedController) -> some View {
+        let peers = garage.controllers(in: controller.zone)
+        if controller.zone == .emblem {
+            Text("Center only")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if controller.zone == .mirrors || controller.zone == .bumper {
+            if peers.count < 2 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Both sides")
+                        .font(.subheadline.weight(.semibold))
+                    Text("One controller runs both sides. Add a second controller to pick Left or Right.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Picker("Side", selection: Binding(
+                    get: { controller.side },
+                    set: { garage.setSide(controller.id, $0) }
+                )) {
+                    Text("Left").tag(KitSide.left)
+                    Text("Right").tag(KitSide.right)
+                    Text("Both sides").tag(KitSide.both)
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+    }
+}
+
+@MainActor
+final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDelegate {
+    static let shared = SpeedDriveMonitor()
+    @Published var label = "Waiting for speed"
+    private let manager = CLLocationManager()
+    private weak var garage: GarageStore?
+    private var lastBand = ""
+    private var manualHold = false
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+    }
+
+    func noteManualChange() {
+        manualHold = true
+    }
+
+    func sync(garage: GarageStore) {
+        self.garage = garage
+        if garage.settings.speedDrive {
+            manager.requestWhenInUseAuthorization()
+            manager.startUpdatingLocation()
+        } else {
+            manager.stopUpdatingLocation()
+            label = "Off"
+            lastBand = ""
+            manualHold = false
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let speed = locations.last?.speed, speed >= 0 else { return }
+        let mph = speed * 2.23694
+        Task { @MainActor in
+            self.apply(mph: mph)
+        }
+    }
+
+    private func apply(mph: Double) {
+        guard let garage, garage.settings.speedDrive else { return }
+        let band: String
+        let brightness: Int
+        if mph < 5 {
+            band = "Parked"
+            brightness = 25
+        } else if mph < 40 {
+            band = "City"
+            brightness = 50
+        } else {
+            band = "Highway"
+            brightness = 100
+        }
+        label = "\(band) · \(Int(mph.rounded())) mph"
+        if band != lastBand {
+            lastBand = band
+            manualHold = false
+        }
+        if !manualHold {
+            garage.setBrightness(brightness)
+        }
+    }
+}
+
+private struct HexColorField: View {
+    var color: RGB
+    var onCommit: (RGB) -> Void
+    @State private var draft = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Hex")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            TextField("#C41220", text: $draft)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .font(.system(.body, design: .monospaced))
+                .onSubmit { commit() }
+            Circle()
+                .fill(color.color)
+                .frame(width: 22, height: 22)
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onAppear { draft = color.hex }
+        .onChange(of: color) { _, next in
+            draft = next.hex
+        }
+    }
+
+    private func commit() {
+        if let parsed = RGB.parse(hex: draft) {
+            onCommit(parsed)
+            draft = parsed.hex
+        } else {
+            draft = color.hex
+        }
+    }
+}
+
+private extension RGB {
+    var hex: String { String(format: "#%02X%02X%02X", r, g, b) }
+
+    static func parse(hex raw: String) -> RGB? {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if value.hasPrefix("#") { value.removeFirst() }
+        if value.count == 3 {
+            value = value.map { "\($0)\($0)" }.joined()
+        }
+        guard value.count == 6, let int = Int(value, radix: 16) else { return nil }
+        return RGB(r: (int >> 16) & 0xFF, g: (int >> 8) & 0xFF, b: int & 0xFF)
     }
 }

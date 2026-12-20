@@ -60,6 +60,23 @@ enum CarKind: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum KitSide: String, Codable, CaseIterable, Identifiable {
+    case center, left, right, both
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .center: return "Center"
+        case .left: return "Left"
+        case .right: return "Right"
+        case .both: return "Both sides"
+        }
+    }
+
+    static func `default`(for zone: ZoneKind) -> KitSide {
+        zone == .mirrors || zone == .bumper ? .both : .center
+    }
+}
+
 enum ControlTarget: Equatable, Hashable {
     case all
     case zone(ZoneKind)
@@ -73,11 +90,36 @@ enum ControlTarget: Equatable, Hashable {
 }
 
 struct AppSettings: Codable, Equatable {
+    var speedDrive: Bool = false
     /// Kept for decode compatibility — auto-add of new devices is removed; Scan → Add only.
     var autoAdd = false
     var autoConnect = true
     var rememberDevices = true
     var car: CarKind = .q50
+
+    enum CodingKeys: String, CodingKey {
+        case speedDrive, autoAdd, autoConnect, rememberDevices, car
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        speedDrive = try box.decodeIfPresent(Bool.self, forKey: .speedDrive) ?? false
+        autoAdd = try box.decodeIfPresent(Bool.self, forKey: .autoAdd) ?? false
+        autoConnect = try box.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? true
+        rememberDevices = try box.decodeIfPresent(Bool.self, forKey: .rememberDevices) ?? true
+        car = try box.decodeIfPresent(CarKind.self, forKey: .car) ?? .q50
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(speedDrive, forKey: .speedDrive)
+        try box.encode(autoAdd, forKey: .autoAdd)
+        try box.encode(autoConnect, forKey: .autoConnect)
+        try box.encode(rememberDevices, forKey: .rememberDevices)
+        try box.encode(car, forKey: .car)
+    }
 }
 
 struct ScenePreset: Identifiable {
@@ -95,6 +137,7 @@ struct PairedController: Identifiable, Equatable {
     var name: String
     var advertisedName: String
     var zone: ZoneKind
+    var side: KitSide
     var modelId: String
     var power: Bool
     var color: RGB
@@ -258,6 +301,7 @@ final class GarageStore: ObservableObject {
                     name: zone.title,
                     advertisedName: name,
                     zone: zone,
+                    side: KitSide.default(for: zone),
                     modelId: model.id,
                     power: true,
                     color: RGB(r: 196, g: 18, b: 32),
@@ -360,6 +404,7 @@ final class GarageStore: ObservableObject {
     func setZone(_ id: UUID, _ zone: ZoneKind) {
         guard let index = controllers.firstIndex(where: { $0.id == id }) else { return }
         controllers[index].zone = zone
+        controllers[index].side = KitSide.default(for: zone)
         if controllers[index].name == ZoneKind.emblem.title
             || controllers[index].name == ZoneKind.mirrors.title
             || controllers[index].name == ZoneKind.bumper.title
@@ -368,6 +413,32 @@ final class GarageStore: ObservableObject {
         {
             controllers[index].name = zone.title
         }
+    }
+
+    func setSide(_ id: UUID, _ side: KitSide) {
+        guard let index = controllers.firstIndex(where: { $0.id == id }) else { return }
+        let zone = controllers[index].zone
+        if zone == .emblem || zone == .custom || zone == .grille {
+            controllers[index].side = .center
+            return
+        }
+        let peers = controllers.filter { $0.zone == zone }
+        if peers.count < 2 {
+            controllers[index].side = .both
+            return
+        }
+        controllers[index].side = side == .center ? .both : side
+        if side == .left || side == .right {
+            for peer in peers where peer.id != id && peer.side == side {
+                if let peerIndex = controllers.firstIndex(where: { $0.id == peer.id }) {
+                    controllers[peerIndex].side = side == .left ? .right : .left
+                }
+            }
+        }
+    }
+
+    func controllers(in zone: ZoneKind) -> [PairedController] {
+        controllers.filter { $0.zone == zone }
     }
 
     func setCar(_ car: CarKind) {
@@ -720,6 +791,7 @@ private struct PersistedController: Codable {
     var name: String
     var advertisedName: String
     var zone: ZoneKind
+    var side: KitSide?
     var modelId: String
     var power: Bool
     var color: RGB
@@ -732,6 +804,7 @@ private struct PersistedController: Codable {
         name = controller.name
         advertisedName = controller.advertisedName
         zone = controller.zone
+        side = controller.side
         modelId = controller.modelId
         power = controller.power
         color = controller.color
@@ -746,6 +819,7 @@ private struct PersistedController: Codable {
             name: name,
             advertisedName: advertisedName,
             zone: zone == .grille ? .custom : zone,
+            side: side ?? KitSide.default(for: zone == .grille ? .custom : zone),
             modelId: modelId,
             power: power,
             color: color,

@@ -99,8 +99,8 @@ struct VehicleStageView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 0)
-                    Text(statusLine(controller))
-                        .font(.caption2)
+                    Text(sideLabel(zone))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -110,7 +110,7 @@ struct VehicleStageView: View {
             .padding(.top, compact ? 8 : 12)
             .padding(.bottom, compact ? 8 : 10)
             .frame(maxWidth: .infinity, alignment: .top)
-            .background(Color(white: 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(
@@ -128,6 +128,16 @@ struct VehicleStageView: View {
         guard let controller else { return Color.white.opacity(0.25) }
         if !controller.power { return Color.white.opacity(0.28) }
         return controller.connected ? Color(red: 0.25, green: 0.85, blue: 0.45) : shinnoRed
+    }
+
+    private func sideLabel(_ zone: ZoneKind) -> String {
+        let kits = garage.controllers(in: zone)
+        if zone == .emblem { return kits.isEmpty ? "Empty" : "Center" }
+        if kits.count >= 2 {
+            let sides = Set(kits.map(\.side))
+            if sides.contains(.left) && sides.contains(.right) { return "L · R" }
+        }
+        return kits.isEmpty ? "Empty" : "Both"
     }
 
     private func statusLine(_ controller: PairedController?) -> String {
