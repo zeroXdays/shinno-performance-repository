@@ -89,6 +89,114 @@ enum ControlTarget: Equatable, Hashable {
     }
 }
 
+enum SpeedLever: String, Codable, CaseIterable, Identifiable {
+    case brightness, color, animations, queues, pathSpeed
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .brightness: return "Brightness"
+        case .color: return "Color"
+        case .animations: return "Animations"
+        case .queues: return "Queues"
+        case .pathSpeed: return "Path speed"
+        }
+    }
+}
+
+struct SpeedQueueStep: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var effectName: String?
+    var pathId: String?
+    var seconds: Int
+}
+
+struct SpeedBand: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    var minMph: Double
+    var maxMph: Double?
+    var color: RGB
+    var colorName: String
+    var brightness: Int
+    var pathSpeed: Int
+    var queue: [SpeedQueueStep]
+
+    var rangeLabel: String {
+        if let maxMph {
+            return "\(Int(minMph))–\(Int(maxMph)) mph"
+        }
+        return "\(Int(minMph))+ mph"
+    }
+
+    var modeLabel: String {
+        if queue.count > 1 { return "Queue" }
+        if let only = queue.first { return only.title }
+        return "Solid"
+    }
+}
+
+struct SpeedDriveConfig: Codable, Equatable {
+    var levers: [SpeedLever]
+    var bands: [SpeedBand]
+    var finishStepFirst: Bool
+
+    func allows(_ lever: SpeedLever) -> Bool { levers.contains(lever) }
+
+    static let standard = SpeedDriveConfig(
+        levers: [.brightness, .color, .animations, .queues],
+        bands: [
+            SpeedBand(
+                id: "parked",
+                name: "Parked",
+                minMph: 0,
+                maxMph: 5,
+                color: RGB(r: 40, g: 210, b: 255),
+                colorName: "Ice",
+                brightness: 25,
+                pathSpeed: 30,
+                queue: []
+            ),
+            SpeedBand(
+                id: "city",
+                name: "City",
+                minMph: 5,
+                maxMph: 40,
+                color: RGB(r: 196, g: 18, b: 32),
+                colorName: "Red",
+                brightness: 50,
+                pathSpeed: 55,
+                queue: [
+                    SpeedQueueStep(id: "city-1", title: "Red Running", effectName: "Red Running", pathId: nil, seconds: 8),
+                    SpeedQueueStep(id: "city-2", title: "Sweep", effectName: nil, pathId: "sweep", seconds: 6),
+                    SpeedQueueStep(id: "city-3", title: "7-Color Jump", effectName: "7-Color Jump", pathId: nil, seconds: 5),
+                ]
+            ),
+            SpeedBand(
+                id: "highway",
+                name: "Highway",
+                minMph: 40,
+                maxMph: nil,
+                color: RGB(r: 255, g: 252, b: 245),
+                colorName: "White",
+                brightness: 100,
+                pathSpeed: 85,
+                queue: [
+                    SpeedQueueStep(id: "hwy-1", title: "Around", effectName: nil, pathId: "around", seconds: 8),
+                    SpeedQueueStep(id: "hwy-2", title: "7-Color Strobe", effectName: "7-Color Strobe", pathId: nil, seconds: 5),
+                ]
+            ),
+        ],
+        finishStepFirst: false
+    )
+
+    func band(forMph mph: Double) -> SpeedBand {
+        bands.first { band in
+            mph >= band.minMph && (band.maxMph == nil || mph < band.maxMph!)
+        } ?? bands.last ?? SpeedDriveConfig.standard.bands[0]
+    }
+}
+
 struct AppSettings: Codable, Equatable {
     var speedDrive: Bool = false
     /// Kept for decode compatibility — auto-add of new devices is removed; Scan → Add only.
@@ -96,9 +204,10 @@ struct AppSettings: Codable, Equatable {
     var autoConnect = true
     var rememberDevices = true
     var car: CarKind = .q50
+    var speedDriveConfig: SpeedDriveConfig = .standard
 
     enum CodingKeys: String, CodingKey {
-        case speedDrive, autoAdd, autoConnect, rememberDevices, car
+        case speedDrive, autoAdd, autoConnect, rememberDevices, car, speedDriveConfig
     }
 
     init() {}
@@ -110,6 +219,7 @@ struct AppSettings: Codable, Equatable {
         autoConnect = try box.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? true
         rememberDevices = try box.decodeIfPresent(Bool.self, forKey: .rememberDevices) ?? true
         car = try box.decodeIfPresent(CarKind.self, forKey: .car) ?? .q50
+        speedDriveConfig = try box.decodeIfPresent(SpeedDriveConfig.self, forKey: .speedDriveConfig) ?? .standard
     }
 
     func encode(to encoder: Encoder) throws {
@@ -119,6 +229,7 @@ struct AppSettings: Codable, Equatable {
         try box.encode(autoConnect, forKey: .autoConnect)
         try box.encode(rememberDevices, forKey: .rememberDevices)
         try box.encode(car, forKey: .car)
+        try box.encode(speedDriveConfig, forKey: .speedDriveConfig)
     }
 }
 
@@ -441,6 +552,71 @@ final class GarageStore: ObservableObject {
         controllers.filter { $0.zone == zone }
     }
 
+    func controllerCountLabel(for zone: ZoneKind) -> String {
+        let count = controllers(in: zone).count
+        if count <= 1 { return "1 controller" }
+        return "\(count) controllers"
+    }
+
+    func hasSplitSides(_ zone: ZoneKind) -> Bool {
+        let sides = Set(controllers(in: zone).map(\.side))
+        return sides.contains(.left) && sides.contains(.right)
+    }
+
+    var crossfireReady: Bool {
+        hasSplitSides(.mirrors) || hasSplitSides(.bumper)
+    }
+
+    func effect(named name: String) -> LedEffect? {
+        let catalog = EffectsCatalog.effects(for: settings.car)
+        if let exact = catalog.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            return exact
+        }
+        let aliases: [String: [String]] = [
+            "Red Running": ["Forward Run RD", "Forward Running RD", "Red Running"],
+            "7-Color Jump": ["Hop 7 Colors", "Forward Jump 7 Colors", "7-Color Jump"],
+            "7-Color Strobe": ["Strobe 7 Colors", "Forward Strobe 7 Colors", "7-Color Strobe"],
+        ]
+        for alias in aliases[name] ?? [] {
+            if let match = catalog.first(where: { $0.name.caseInsensitiveCompare(alias) == .orderedSame }) {
+                return match
+            }
+        }
+        return catalog.first { $0.name.localizedCaseInsensitiveContains(name) }
+    }
+
+    func applySpeedStep(_ step: SpeedQueueStep?) {
+        guard let step else { return }
+        if let pathId = step.pathId {
+            if pathId == "crossfire", !crossfireReady { return }
+            startPath(pathId)
+            return
+        }
+        if let name = step.effectName, let effect = effect(named: name) {
+            setEffect(effect.id)
+        }
+    }
+
+    func applySpeedBand(_ band: SpeedBand, stepIndex: Int) {
+        let config = settings.speedDriveConfig
+        target = .all
+        if config.allows(.color) {
+            setColor(band.color)
+        }
+        if config.allows(.brightness) {
+            setBrightness(band.brightness)
+        }
+        if config.allows(.pathSpeed) {
+            pathSpeed = band.pathSpeed
+        }
+        let step = band.queue.indices.contains(stepIndex) ? band.queue[stepIndex] : band.queue.first
+        if config.allows(.queues), band.queue.count > 1 {
+            applySpeedStep(step)
+        } else if config.allows(.animations) {
+            applySpeedStep(step ?? band.queue.first)
+        }
+    }
+
     func setCar(_ car: CarKind) {
         guard car.enabled else { return }
         guard car != settings.car else { return }
@@ -598,6 +774,10 @@ final class GarageStore: ObservableObject {
             lastError = "Add devices on Scan before running a zone path."
             return
         }
+        if path.requiresSplitSides, !crossfireReady {
+            lastError = "Crossfire needs a Left and Right kit on the same zone."
+            return
+        }
         let covered = Set(path.steps.flatMap { $0 })
         guard controllers.contains(where: { covered.contains($0.zone) }) else {
             let labels = settings.car.kitZones.map(\.title).joined(separator: ", ")
@@ -635,15 +815,23 @@ final class GarageStore: ObservableObject {
     }
 
     private func applyPathStep(_ path: ZonePath) {
-        let hot = path.steps[pathStepIndex]
+        let hot = path.steps[pathStepIndex % max(path.steps.count, 1)]
         activePathZones = hot
+        let sideHot = path.sideSteps.isEmpty ? [] : path.sideSteps[pathStepIndex % path.sideSteps.count]
         let color = controllers.first(where: { hot.contains($0.zone) })?.color
             ?? controllers.first?.color
             ?? RGB(r: 196, g: 18, b: 32)
         for index in controllers.indices {
             let id = controllers[index].id
             guard let peripheral = hub.peripheral(id: id) else { continue }
-            let lit = hot.contains(controllers[index].zone)
+            let lit: Bool = {
+                if !sideHot.isEmpty {
+                    return sideHot.contains {
+                        $0.zone == controllers[index].zone && $0.side == controllers[index].side
+                    }
+                }
+                return hot.contains(controllers[index].zone)
+            }()
             controllers[index].effectId = nil
             controllers[index].color = color
             let brightness = controllers[index].brightness

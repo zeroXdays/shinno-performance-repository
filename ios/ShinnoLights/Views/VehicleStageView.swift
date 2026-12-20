@@ -1,364 +1,199 @@
 import SwiftUI
 
-/// Zone tiles — Emblem always full-width on top; Mirrors | Bumper share the row beneath.
+/// Q50 stage is Mirrors | Emblem | Bumper. G37 is one large emblem.
 struct VehicleStageView: View {
     @EnvironmentObject var garage: GarageStore
-    /// Modes tab uses a shorter stage so the mode grid stays on-screen.
-    var compact: Bool = false
 
-    private var zones: [ZoneKind] { garage.settings.car.kitZones }
-    private var hasEmblem: Bool { zones.contains(.emblem) }
-    private var sideZones: [ZoneKind] { zones.filter { $0 != .emblem } }
+    private var car: CarKind { garage.settings.car }
 
     var body: some View {
-        VStack(spacing: compact ? 6 : 8) {
-            if hasEmblem {
-                zoneTile(.emblem, wide: true)
-            }
-
-            if !sideZones.isEmpty {
-                HStack(spacing: compact ? 6 : 8) {
-                    ForEach(sideZones) { zone in
-                        zoneTile(zone, wide: false)
-                    }
+        Group {
+            if car == .g37 {
+                zoneTile(.emblem, emblemScale: 1.35)
+                    .frame(minHeight: 168)
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    zoneTile(.mirrors, emblemScale: 1)
+                    zoneTile(.emblem, emblemScale: 1)
+                        .frame(maxWidth: .infinity)
+                    zoneTile(.bumper, emblemScale: 1)
                 }
-            } else if !hasEmblem {
-                HStack(spacing: compact ? 6 : 8) {
-                    ForEach(zones) { zone in
-                        zoneTile(zone, wide: false)
-                    }
-                }
-            }
-
-            if !compact {
-                Text(stageCaption)
-                    .font(.caption2)
-                    .tracking(0.6)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
             }
         }
     }
 
-    private var stageCaption: String {
-        let focus: String = {
-            switch garage.target {
-            case .all: return "All lights"
-            case .zone(let zone): return zone.title
-            }
-        }()
-        return "\(focus) · Tap a zone"
-    }
-
-    @ViewBuilder
-    private func zoneTile(_ zone: ZoneKind, wide: Bool) -> some View {
-        let controller = garage.controllers.first { $0.zone == zone }
+    private func zoneTile(_ zone: ZoneKind, emblemScale: CGFloat) -> some View {
+        let kits = garage.controllers(in: zone)
         let selected: Bool = {
-            if case .zone(let z) = garage.target { return z == zone }
+            if case .zone(let current) = garage.target { return current == zone }
             return false
         }()
         let hot = garage.activePathZones.contains(zone)
-        let dimmed: Bool = {
-            if case .zone = garage.target { return !selected }
-            return false
-        }()
-        let glyphH: CGFloat = {
-            if compact { return wide ? 52 : 40 }
-            return wide ? 88 : 68
-        }()
 
-        Button {
-            if case .zone(let z) = garage.target, z == zone {
+        return Button {
+            if case .zone(let current) = garage.target, current == zone {
                 garage.target = .all
             } else {
                 garage.target = .zone(zone)
             }
         } label: {
-            VStack(spacing: compact ? 5 : 8) {
-                Group {
-                    let effect = liveEffect(for: controller)
-                    if zone == .emblem {
-                        EmblemStageGlyph(controller: controller, effect: effect)
-                    } else if zone == .mirrors {
-                        CellsStageGlyph(count: 9, controller: controller, effect: effect)
-                    } else {
-                        DotsStageGlyph(count: 5, controller: controller, effect: effect)
-                    }
+            VStack(spacing: 8) {
+                if zone == .emblem {
+                    EmblemRing(kits: kits, car: car, scale: emblemScale)
+                } else if zone == .mirrors {
+                    KitPairGlyph(kind: .mirrors, kits: kits)
+                } else {
+                    KitPairGlyph(kind: .bumper, kits: kits)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: glyphH)
-
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(statusColor(controller))
-                        .frame(width: 6, height: 6)
-                    Text(zone.title.uppercased())
-                        .font(.caption2.weight(.semibold))
-                        .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 0)
-                    Text(sideLabel(zone))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                Text(zone.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected || hot ? Color.white : Color.white.opacity(0.72))
+                if zone != .emblem {
+                    sideDots(zone: zone, kits: kits)
                 }
             }
-            .padding(.horizontal, compact ? 10 : 12)
-            .padding(.top, compact ? 8 : 12)
-            .padding(.bottom, compact ? 8 : 10)
-            .frame(maxWidth: .infinity, alignment: .top)
-            .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: car == .g37 ? 168 : 124)
+            .background(
+                LinearGradient(
+                    colors: [Color(white: 0.13), Color(white: 0.08)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(
-                        hot ? shinnoRed : (selected ? shinnoRed.opacity(0.8) : Color.white.opacity(0.08)),
-                        lineWidth: 1
+                        selected || hot ? shinnoRed.opacity(0.7) : Color.white.opacity(0.08),
+                        lineWidth: selected || hot ? 1.5 : 1
                     )
             )
-            .shadow(color: hot || selected ? shinnoRed.opacity(0.28) : .clear, radius: 10)
-            .opacity(dimmed ? 0.45 : 1)
+            .shadow(color: selected || hot ? shinnoRed.opacity(0.22) : .clear, radius: 12)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(zone.title)
     }
 
-    private func statusColor(_ controller: PairedController?) -> Color {
-        guard let controller else { return Color.white.opacity(0.25) }
-        if !controller.power { return Color.white.opacity(0.28) }
-        return controller.connected ? Color(red: 0.25, green: 0.85, blue: 0.45) : shinnoRed
-    }
-
-    private func sideLabel(_ zone: ZoneKind) -> String {
-        let kits = garage.controllers(in: zone)
-        if zone == .emblem { return kits.isEmpty ? "Empty" : "Center" }
-        if kits.count >= 2 {
-            let sides = Set(kits.map(\.side))
-            if sides.contains(.left) && sides.contains(.right) { return "L · R" }
+    private func sideDots(zone: ZoneKind, kits: [PairedController]) -> some View {
+        let leftOn = kits.contains { $0.side == .left || $0.side == .both }
+        let rightOn = kits.contains { $0.side == .right || $0.side == .both }
+        return HStack(spacing: 4) {
+            sideDot("L", on: leftOn, missing: kits.isEmpty)
+            sideDot("R", on: rightOn, missing: kits.isEmpty)
         }
-        return kits.isEmpty ? "Empty" : "Both"
     }
 
-    private func statusLine(_ controller: PairedController?) -> String {
-        guard let controller else { return "Empty" }
-        if !controller.power { return "Off" }
-        if let id = controller.effectId,
-           let effect = EffectsCatalog.effects(for: garage.settings.car).first(where: { $0.id == id }) {
-            return effect.name
-        }
-        return controller.connected ? "On" : "Away"
-    }
-
-    private func liveEffect(for controller: PairedController?) -> LedEffect? {
-        guard let id = controller?.effectId else { return nil }
-        return EffectsCatalog.effects(for: garage.settings.car).first { $0.id == id }
+    private func sideDot(_ title: String, on: Bool, missing: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(on ? Color.white : Color.white.opacity(0.35))
+            .frame(maxWidth: 36)
+            .frame(height: 22)
+            .background(on ? shinnoRed.opacity(0.28) : Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(on ? shinnoRed.opacity(0.7) : Color.white.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: missing ? [3, 2] : []))
+            )
     }
 }
 
-
-private struct EmblemStageGlyph: View {
-    var controller: PairedController?
-    var effect: LedEffect?
-
-    /// Matches `Emblem.png` pixel aspect so the LED ring can hug the chrome oval.
-    private static let emblemAspect: CGFloat = 520.0 / 282.0
+private struct EmblemRing: View {
+    var kits: [PairedController]
+    var car: CarKind
+    var scale: CGFloat
 
     var body: some View {
-        let on = controller?.power == true
-        let glow = on ? (controller?.color ?? RGB(r: 196, g: 18, b: 32)) : nil
+        let kit = kits.first
+        let on = kit?.power == true
+        let effect = kit.flatMap { controller in
+            EffectsCatalog.effects(for: car).first { $0.id == controller.effectId }
+        }
+        let width: CGFloat = (car == .g37 ? 150 : 78) * scale
+        let height: CGFloat = (car == .g37 ? 78 : 42) * scale
 
-        GeometryReader { geo in
-            let size = geo.size
-            // Shrink the badge a touch so LEDs can sit just outside it (not under it).
-            let hPad = max(22 as CGFloat, size.width * 0.12)
-            let vPad = max(8 as CGFloat, size.height * 0.10)
-            let availW = max(1, size.width - hPad * 2)
-            let availH = max(1, size.height - vPad * 2)
-            let fitByHeight = availW / availH > Self.emblemAspect
-            let fitW = fitByHeight ? availH * Self.emblemAspect : availW
-            let fitH = fitByHeight ? availH : availW / Self.emblemAspect
-            // Ring just outside the fitted emblem — same center, same aspect.
-            let ledW: CGFloat = 5.2
-            let ledH: CGFloat = 3.4
-            let gap: CGFloat = 5
-            let edgePad = max(ledW, ledH) / 2 + 1
-            let cx = size.width / 2
-            let cy = size.height / 2
-            let rx = min(fitW / 2 + gap, size.width / 2 - edgePad)
-            let ry = min(fitH / 2 + gap, size.height / 2 - edgePad)
+        TimelineView(.animation(minimumInterval: on && effect != nil ? 1 / 18 : 60)) { timeline in
+            Canvas { context, size in
+                let cx = size.width / 2
+                let cy = size.height / 2
+                let rx = width / 2
+                let ry = height / 2
+                let oval = Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2))
+                context.fill(oval, with: .color(Color(white: 0.1)))
+                context.stroke(oval, with: .color(Color.white.opacity(0.45)), lineWidth: 1.2)
 
-            ZStack {
-                if let glow {
-                    Ellipse()
-                        .fill(
-                            Color(
-                                red: Double(glow.r) / 255,
-                                green: Double(glow.g) / 255,
-                                blue: Double(glow.b) / 255
-                            ).opacity(0.22)
-                        )
-                        .blur(radius: 10)
-                        .frame(width: fitW * 0.72, height: fitH * 0.72)
-                }
-
-                Image("Emblem")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: fitW, height: fitH)
-
-                TimelineView(.animation(minimumInterval: (on && effect != nil) ? 1 / 20 : 60)) { timeline in
-                    Canvas { context, _ in
-                        let n = 28
-                        let elapsedMs = timeline.date.timeIntervalSinceReferenceDate * 1000
-                        let speed = controller?.effectSpeed ?? 50
-                        for i in 0..<n {
-                            let a = -Double.pi / 2 + (Double(i) / Double(n)) * Double.pi * 2
-                            let x = cx + cos(a) * rx
-                            let y = cy + sin(a) * ry
-                            let rgb: RGB = {
-                                guard on, let controller else {
-                                    return RGB(r: 60, g: 60, b: 60)
-                                }
-                                if let effect {
-                                    return EffectPreview.sampleLed(
-                                        effect: effect,
-                                        index: i,
-                                        count: n,
-                                        elapsedMs: elapsedMs,
-                                        speed: speed
-                                    )
-                                }
-                                return controller.color
-                            }()
-                            let rect = CGRect(x: x - ledW / 2, y: y - ledH / 2, width: ledW, height: ledH)
-                            context.fill(
-                                Path(ellipseIn: rect),
-                                with: .color(
-                                    on
-                                        ? Color(
-                                            red: Double(rgb.r) / 255,
-                                            green: Double(rgb.g) / 255,
-                                            blue: Double(rgb.b) / 255
-                                        )
-                                        : Color.white.opacity(0.16)
-                                )
+                let count = car == .g37 ? 36 : 28
+                let elapsed = timeline.date.timeIntervalSinceReferenceDate * 1000
+                for index in 0..<count {
+                    let angle = -Double.pi / 2 + (Double(index) / Double(count)) * Double.pi * 2
+                    let x = cx + cos(angle) * (rx + 8)
+                    let y = cy + sin(angle) * (ry + 7)
+                    let rgb: RGB = {
+                        guard on, let kit else { return RGB(r: 70, g: 70, b: 74) }
+                        if let effect {
+                            return EffectPreview.sampleLed(
+                                effect: effect,
+                                index: index,
+                                count: count,
+                                elapsedMs: elapsed,
+                                speed: kit.effectSpeed
                             )
                         }
-                    }
+                        return kit.color
+                    }()
+                    let rect = CGRect(x: x - 2.4, y: y - 2.4, width: 4.8, height: 4.8)
+                    context.fill(
+                        Path(ellipseIn: rect),
+                        with: .color(Color(red: Double(rgb.r) / 255, green: Double(rgb.g) / 255, blue: Double(rgb.b) / 255))
+                    )
                 }
             }
-            .frame(width: size.width, height: size.height)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: width + 24, height: height + 22)
     }
 }
 
-/// Equal-size square cells in one flush horizontal row.
-private struct CellsStageGlyph: View {
-    var count: Int
-    var controller: PairedController?
-    var effect: LedEffect?
+private struct KitPairGlyph: View {
+    enum Kind { case mirrors, bumper }
+    var kind: Kind
+    var kits: [PairedController]
 
     var body: some View {
-        let on = controller?.power == true
-        let color = controller?.color ?? RGB(r: 196, g: 18, b: 32)
-        let animate = on && effect != nil
-        TimelineView(.animation(minimumInterval: animate ? 1 / 20 : 60)) { timeline in
-            GeometryReader { geo in
-                let n = max(1, count)
-                let spacing = max(3, geo.size.width * 0.02)
-                let totalSpacing = spacing * CGFloat(n - 1)
-                let side = min(
-                    (geo.size.width - totalSpacing) / CGFloat(n),
-                    geo.size.height * 0.55
+        let left = kits.first { $0.side == .left || $0.side == .both } ?? kits.first
+        let right = kits.first { $0.side == .right || $0.side == .both } ?? kits.first
+        HStack(spacing: 8) {
+            housing(kit: left, mirrored: false)
+            housing(kit: right, mirrored: true)
+        }
+        .frame(height: 42)
+    }
+
+    private func housing(kit: PairedController?, mirrored: Bool) -> some View {
+        let on = kit?.power == true
+        let color = on ? (kit?.color.color ?? shinnoRed) : Color.white.opacity(0.28)
+        return ZStack {
+            RoundedRectangle(cornerRadius: kind == .mirrors ? 10 : 6, style: .continuous)
+                .fill(Color(white: 0.08))
+                .overlay(
+                    RoundedRectangle(cornerRadius: kind == .mirrors ? 10 : 6, style: .continuous)
+                        .stroke(Color.white.opacity(0.28), lineWidth: 1)
                 )
-                let elapsedMs = timeline.date.timeIntervalSinceReferenceDate * 1000
-                let speed = controller?.effectSpeed ?? 50
-                HStack(spacing: spacing) {
-                    ForEach(0..<n, id: \.self) { i in
-                        let rgb: RGB = {
-                            if !on { return RGB(r: 40, g: 40, b: 40) }
-                            if let effect {
-                                return EffectPreview.sampleLed(
-                                    effect: effect,
-                                    index: i,
-                                    count: n,
-                                    elapsedMs: elapsedMs,
-                                    speed: speed
-                                )
-                            }
-                            return color
-                        }()
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(
-                                on
-                                    ? Color(
-                                        red: Double(rgb.r) / 255,
-                                        green: Double(rgb.g) / 255,
-                                        blue: Double(rgb.b) / 255
-                                    )
-                                    : Color.white.opacity(0.16)
-                            )
-                            .frame(width: side, height: side)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Equal-size bumper dots in the shared half-width slot.
-private struct DotsStageGlyph: View {
-    var count: Int
-    var controller: PairedController?
-    var effect: LedEffect?
-
-    var body: some View {
-        let on = controller?.power == true
-        let color = controller?.color ?? RGB(r: 196, g: 18, b: 32)
-        let animate = on && effect != nil
-        TimelineView(.animation(minimumInterval: animate ? 1 / 20 : 60)) { timeline in
-            GeometryReader { geo in
-                let n = max(1, count)
-                let spacing = max(8, geo.size.width * 0.05)
-                let totalSpacing = spacing * CGFloat(n - 1)
-                let side = min(12, (geo.size.width - totalSpacing) / CGFloat(n), geo.size.height * 0.4)
-                let elapsedMs = timeline.date.timeIntervalSinceReferenceDate * 1000
-                let speed = controller?.effectSpeed ?? 50
-                HStack(spacing: spacing) {
-                    ForEach(0..<n, id: \.self) { i in
-                        let rgb: RGB = {
-                            if !on { return RGB(r: 40, g: 40, b: 40) }
-                            if let effect {
-                                return EffectPreview.sampleLed(
-                                    effect: effect,
-                                    index: i,
-                                    count: n,
-                                    elapsedMs: elapsedMs,
-                                    speed: speed
-                                )
-                            }
-                            return color
-                        }()
+            HStack(spacing: 3) {
+                ForEach(0..<(kind == .mirrors ? 4 : 3), id: \.self) { _ in
+                    if kind == .mirrors {
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(color)
+                            .frame(width: 4, height: 10)
+                    } else {
                         Circle()
-                            .fill(
-                                on
-                                    ? Color(
-                                        red: Double(rgb.r) / 255,
-                                        green: Double(rgb.g) / 255,
-                                        blue: Double(rgb.b) / 255
-                                    )
-                                    : Color.white.opacity(0.16)
-                            )
-                            .frame(width: side, height: side)
+                            .fill(color)
+                            .frame(width: 5, height: 5)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: 36, height: 28)
+        .scaleEffect(x: mirrored ? -1 : 1, y: 1)
     }
 }

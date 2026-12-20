@@ -1,5 +1,10 @@
 import Foundation
 
+struct PathSideStep: Equatable {
+    let zone: ZoneKind
+    let side: KitSide
+}
+
 struct ZonePath: Identifiable, Equatable {
     let id: String
     let name: String
@@ -7,6 +12,9 @@ struct ZonePath: Identifiable, Equatable {
     let steps: [[ZoneKind]]
     let restOff: Bool
     let swatch: RGB
+    /// Side-aware chase. Empty for paths that light both sides of a zone together.
+    var sideSteps: [[PathSideStep]] = []
+    var requiresSplitSides: Bool = false
 }
 
 enum ZonePaths {
@@ -51,6 +59,25 @@ enum ZonePaths {
             restOff: false,
             swatch: RGB(r: 80, g: 255, b: 90)
         ),
+        .init(
+            id: "crossfire",
+            name: "Crossfire",
+            blurb: "Left side, then right side",
+            steps: [[.mirrors, .bumper], [.mirrors, .bumper]],
+            restOff: true,
+            swatch: RGB(r: 255, g: 80, b: 160),
+            sideSteps: [
+                [
+                    PathSideStep(zone: .mirrors, side: .left),
+                    PathSideStep(zone: .bumper, side: .left),
+                ],
+                [
+                    PathSideStep(zone: .mirrors, side: .right),
+                    PathSideStep(zone: .bumper, side: .right),
+                ],
+            ],
+            requiresSplitSides: true
+        ),
     ]
 
     static func named(_ id: String) -> ZonePath? {
@@ -68,13 +95,18 @@ enum ZonePaths {
                 !original.isEmpty && clipped.isEmpty
             }
             guard !lostStep, steps.contains(where: { !$0.isEmpty }) else { return nil }
+            let sideSteps = path.sideSteps.map { step in
+                step.filter { allowed.contains($0.zone) }
+            }
             return ZonePath(
                 id: path.id,
                 name: path.name,
                 blurb: path.blurb,
                 steps: steps,
                 restOff: path.restOff,
-                swatch: path.swatch
+                swatch: path.swatch,
+                sideSteps: sideSteps,
+                requiresSplitSides: path.requiresSplitSides
             )
         }
     }

@@ -468,5 +468,36 @@ enum EffectsCatalog {
     static func inGroup(_ group: EffectGroup, car: CarKind = .q50) -> [LedEffect] {
         effects(for: car).filter { $0.group == group }
     }
+
+    static func summary(for effect: LedEffect) -> String {
+        let name = effect.name.lowercased()
+        if name.contains("back") || effect.group == .runback { return "Same pattern, other direction" }
+        if name.contains("strobe") { return "Flashes on and off" }
+        if name.contains("jump") { return "Cuts from color to color" }
+        if name.contains("gradual") || name.contains("fade") { return "Fades between colors" }
+        if name.contains("race") { return "Runs around the lights" }
+        if name.contains("wave") { return "Wave along the LEDs" }
+        if name.contains("tail") || name.contains("trailing") { return "Bright tip, fading trail" }
+        if name.contains("water") { return "Ripple along the LEDs" }
+        if name.contains("close") { return "Closes toward the middle" }
+        if name.contains("open") { return "Opens from the middle" }
+        if name.contains("flow") || name.contains("dream") { return "Soft moving bands" }
+        if name.contains("running") || name.contains("run") { return "Moves down the LEDs" }
+        if name.contains("trans") || name.contains("color") && effect.group == .trans { return "Wipes from one color to the next" }
+        if name.contains("auto") { return "Cycles patterns for you" }
+        if name.contains("magic") { return "Built-in pattern" }
+        if name.contains("marquee") { return "Marquee chase" }
+        if name.contains("energy") { return "Full-strip pulse" }
+        switch effect.group {
+        case .basic: return "Simple built-in pattern"
+        case .trans: return "Wipes from one color to the next"
+        case .tail: return "Bright tip with a fading trail"
+        case .water: return "Ripple along the LEDs"
+        case .curtain: return "Opens or closes from the middle"
+        case .run: return "Moves down the LEDs"
+        case .runback: return "Moves the other way"
+        case .flow: return "Soft color bands"
+        }
+    }
 }
 

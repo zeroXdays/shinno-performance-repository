@@ -4,18 +4,29 @@ import SwiftUI
 import UIKit
 
 let shinnoRed = Color(red: 196 / 255, green: 18 / 255, blue: 32 / 255)
+private let cardFill = LinearGradient(
+    colors: [Color(red: 0.13, green: 0.13, blue: 0.15), Color(red: 0.10, green: 0.10, blue: 0.11)],
+    startPoint: .top,
+    endPoint: .bottom
+)
+
+enum AppTab: Hashable {
+    case color, modes, scan, devices
+}
+
+private enum OverlayScreen: Hashable {
+    case garage, settings
+}
 
 struct ContentView: View {
     @EnvironmentObject var garage: GarageStore
     @State private var tab: AppTab = .color
-    @State private var showSettings = false
+    @State private var overlay: OverlayScreen?
 
     var body: some View {
-        // Header sits in the main stack (not safeAreaInset) so Color/Modes
-        // stage tiles can never draw underneath the logo bar.
-        VStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
+            Color.black.ignoresSafeArea()
             VStack(spacing: 0) {
-                ShinnoHeader(showSettings: $showSettings)
                 if garage.hub.bluetoothState == .poweredOff
                     || garage.hub.bluetoothState == .unauthorized
                     || garage.hub.bluetoothState == .unsupported
@@ -26,9 +37,7 @@ struct ContentView: View {
                     }
                 }
                 if let error = garage.lastError {
-                    Button {
-                        garage.lastError = nil
-                    } label: {
+                    Button { garage.lastError = nil } label: {
                         Text(error)
                             .font(.footnote)
                             .foregroundStyle(.white)
@@ -36,36 +45,45 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
-                            .background(Color.red.opacity(0.35))
+                            .background(shinnoRed.opacity(0.35))
                     }
                     .buttonStyle(.plain)
                 }
-            }
-            .background(Color.black)
 
-            TabView(selection: $tab) {
-                ColorScreen(tab: $tab)
-                    .tabItem { Label("Color", systemImage: "paintpalette.fill") }
-                    .tag(AppTab.color)
-                ModesScreen(tab: $tab)
-                    .tabItem { Label("Modes", systemImage: "sparkles") }
-                    .tag(AppTab.modes)
-                ScanScreen()
-                    .tabItem { Label("Scan", systemImage: "dot.radiowaves.left.and.right") }
-                    .tag(AppTab.scan)
-                DevicesScreen(tab: $tab)
-                    .tabItem { Label("Devices", systemImage: "cpu") }
-                    .tag(AppTab.devices)
+                Group {
+                    switch tab {
+                    case .color:
+                        ColorScreen(tab: $tab, overlay: $overlay)
+                    case .modes:
+                        ModesScreen(tab: $tab)
+                    case .scan:
+                        ScanScreen()
+                    case .devices:
+                        DevicesScreen(tab: $tab)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .tint(shinnoRed)
+            .padding(.bottom, 86)
+
+            ShinnoTabBar(tab: $tab)
         }
-        .background(Color.black.ignoresSafeArea())
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
-                .environmentObject(garage)
+        .preferredColorScheme(.dark)
+        .fullScreenCover(item: $overlay) { screen in
+            switch screen {
+            case .garage:
+                GarageScreen(overlay: $overlay)
+                    .environmentObject(garage)
+            case .settings:
+                SettingsView()
+                    .environmentObject(garage)
+            }
         }
         .onAppear {
             garage.hub.startScan()
+            if case .all = garage.target, garage.settings.car.kitZones.contains(.emblem) {
+                garage.target = .zone(.emblem)
+            }
             SpeedDriveMonitor.shared.sync(garage: garage)
         }
         .onChange(of: tab) { _, _ in
@@ -74,73 +92,149 @@ struct ContentView: View {
         .onChange(of: garage.settings.speedDrive) { _, _ in
             SpeedDriveMonitor.shared.sync(garage: garage)
         }
+        .onChange(of: garage.settings.speedDriveConfig) { _, _ in
+            SpeedDriveMonitor.shared.sync(garage: garage)
+        }
     }
 }
 
-enum AppTab: Hashable {
-    case color, modes, scan, devices
+extension OverlayScreen: Identifiable {
+    var id: String {
+        switch self {
+        case .garage: return "garage"
+        case .settings: return "settings"
+        }
+    }
 }
 
 struct ShinnoHeader: View {
     @EnvironmentObject var garage: GarageStore
-    @Binding var showSettings: Bool
+    var subtitle: String
+    var trailing: HeaderTrailing = .none
+    var onCar: (() -> Void)?
+    var onSettings: (() -> Void)?
+
+    enum HeaderTrailing {
+        case none
+        case carAndSettings
+        case connected
+        case activeCar
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
                 Image("ShinnoLogo")
                     .resizable()
                     .scaledToFit()
-                    // Cap width so a mis-scaled asset can never blow past the header on first paint.
-                    .frame(height: 28)
-                    .frame(maxWidth: 160)
-                Text("SYNC")
-                    .font(.caption.weight(.semibold))
-                    .tracking(2)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            Spacer()
-            Menu {
-                ForEach(CarKind.allCases) { car in
-                    let count = garage.deviceCount(for: car)
-                    let detail: String = {
-                        if !car.enabled { return car.pickerLabel }
-                        if count == 0 { return "\(car.title) · empty" }
-                        return "\(car.title) · \(count)"
-                    }()
-                    Button {
-                        garage.setCar(car)
-                    } label: {
-                        HStack {
-                            Text(detail)
-                            if car == garage.settings.car {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                    .disabled(!car.enabled)
+                    .frame(width: 28, height: 28)
+                    .padding(4)
+                    .background(
+                        LinearGradient(colors: [Color(white: 0.18), Color(white: 0.07)], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                    )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("SHINNO")
+                        .font(.system(size: 17, weight: .heavy))
+                        .tracking(1)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.62))
                 }
-            } label: {
-                Label(garage.settings.car.title, systemImage: "car.side.fill")
-                    .font(.subheadline)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.white.opacity(0.08), in: Capsule())
             }
-            .accessibilityLabel("Garage · \(garage.settings.car.title)")
-            .accessibilityHint("Switch vehicles. Each car keeps its own paired kits.")
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.body)
-                    .padding(8)
+            Spacer(minLength: 8)
+            switch trailing {
+            case .none:
+                EmptyView()
+            case .carAndSettings:
+                Button { onCar?() } label: {
+                    Text("\(garage.settings.car.title) ›")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.78))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Color(white: 0.12), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                Button { onSettings?() } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Color(white: 0.12), in: Circle())
+                        .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+            case .connected:
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(garage.controllers.contains(where: \.connected) ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.3))
+                        .frame(width: 7, height: 7)
+                    Text(garage.controllers.contains(where: \.connected) ? "Connected" : "Not connected")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.7))
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(Color(white: 0.12), in: Capsule())
+            case .activeCar:
+                Text("Active · \(garage.settings.car.title)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(Color(white: 0.12), in: Capsule())
             }
-            .accessibilityLabel("Settings")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color.black.opacity(0.9))
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+    }
+}
+
+private struct ShinnoTabBar: View {
+    @Binding var tab: AppTab
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tabButton(.color, "Color", "smallcircle.filled.circle")
+            tabButton(.modes, "Modes", "eye")
+            tabButton(.scan, "Scan", "dot.radiowaves.left.and.right")
+            tabButton(.devices, "Devices", "square.grid.2x2")
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func tabButton(_ value: AppTab, _ title: String, _ icon: String) -> some View {
+        let on = tab == value
+        return Button { tab = value } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 36, height: 28)
+                    .background(on ? Color.white.opacity(0.16) : Color.clear, in: Capsule())
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(on ? Color.white : Color.white.opacity(0.45))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -156,11 +250,9 @@ struct BluetoothBanner: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             if state == .waiting {
-                Button("Allow Bluetooth") {
-                    onAllow?()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(shinnoRed)
+                Button("Allow Bluetooth") { onAllow?() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(shinnoRed)
             } else if state == .poweredOff || state == .unauthorized {
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -177,213 +269,202 @@ struct BluetoothBanner: View {
     }
 }
 
-struct EmptyGarageCard: View {
-    @Binding var tab: AppTab
-    var title: String
-    var detail: String
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.largeTitle)
-                .foregroundStyle(shinnoRed)
-            Text(title)
-                .font(.headline)
-            Text(detail)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Go to Scan") { tab = .scan }
-                .buttonStyle(.borderedProminent)
-                .tint(shinnoRed)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-    }
-}
-
 struct ColorScreen: View {
     @EnvironmentObject var garage: GarageStore
     @ObservedObject private var speedDrive = SpeedDriveMonitor.shared
     @Binding var tab: AppTab
+    @Binding var overlay: OverlayScreen?
 
-    var live: PairedController? { garage.selected.first }
-    var powerOn: Bool {
-        garage.selected.isEmpty ? false : garage.selected.allSatisfy(\.power)
+    private var live: PairedController? { garage.selected.first ?? garage.controllers.first }
+    private var powerOn: Bool { garage.selected.isEmpty ? false : garage.selected.allSatisfy(\.power) }
+    private var zoneTitle: String {
+        switch garage.target {
+        case .all: return "All lights"
+        case .zone(let zone): return zone.title
+        }
+    }
+    private var zoneMeta: String {
+        let car = garage.settings.car.title
+        if garage.settings.car == .g37 { return "\(car) · emblem only" }
+        let count = garage.selected.count
+        if count <= 1 { return "\(car) · 1 controller" }
+        return "\(car) · \(count) controllers"
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if garage.settings.speedDrive {
-                HStack {
-                    Text("Speed Drive")
-                        .font(.caption.weight(.semibold))
-                    Spacer()
-                    Text(speedDrive.label)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(shinnoRed.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-            }
-
-            VehicleStageView()
-                .environmentObject(garage)
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 4)
-
-            if garage.controllers.isEmpty {
-                EmptyGarageCard(
-                    tab: $tab,
-                    title: "No devices yet",
-                    detail: "Scan to add the lighting devices on your car, then set color here."
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                ShinnoHeader(
+                    subtitle: "Sync",
+                    trailing: .carAndSettings,
+                    onCar: { overlay = .garage },
+                    onSettings: { overlay = .settings }
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if garage.settings.speedDrive {
+                    HStack {
+                        Text(speedDrive.statusLine)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(speedDrive.mphLabel)
+                            .font(.system(size: 13, weight: .bold).monospacedDigit())
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(shinnoRed.opacity(0.16), in: Capsule())
+                    .overlay(Capsule().stroke(shinnoRed.opacity(0.55), lineWidth: 1))
+                    .padding(.horizontal, 16)
+                }
+
+                VehicleStageView()
+                    .environmentObject(garage)
+                    .padding(.horizontal, 16)
+
+                if garage.controllers.isEmpty {
+                    Button { tab = .scan } label: {
+                        Text("Add kits on Scan to control the lights.")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(zoneTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        Text(zoneMeta)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.white.opacity(0.62))
+                    }
+                    Button {
+                        SpeedDriveMonitor.shared.noteManualChange()
+                        garage.setPower(!powerOn)
+                    } label: {
+                        Image(systemName: "power")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(powerOn ? Color(red: 1, green: 0.42, blue: 0.46) : Color.white.opacity(0.45))
+                            .frame(width: 64, height: 64)
+                            .background(
+                                RadialGradient(colors: [Color(red: 0.23, green: 0.08, blue: 0.09), Color(red: 0.08, green: 0.03, blue: 0.04)], center: .top, startRadius: 4, endRadius: 40),
+                                in: Circle()
+                            )
+                            .overlay(Circle().stroke(shinnoRed.opacity(powerOn ? 0.7 : 0.25), lineWidth: 1))
+                            .shadow(color: powerOn ? shinnoRed.opacity(0.35) : .clear, radius: 16)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .disabled(garage.controllers.isEmpty)
+                    .accessibilityLabel(powerOn ? "Turn off" : "Turn on")
+
+                    HStack {
+                        Text("Brightness")
+                            .font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Text("\(live?.brightness ?? 50)%")
+                            .font(.system(size: 14, weight: .medium).monospacedDigit())
+                            .foregroundStyle(Color.white.opacity(0.62))
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { Double(live?.brightness ?? 50) },
+                            set: {
+                                SpeedDriveMonitor.shared.noteManualChange()
+                                garage.setBrightness(Int($0.rounded()))
+                            }
+                        ),
+                        in: 1...100
+                    )
+                    .tint(.white)
+                    .disabled(garage.controllers.isEmpty)
+
+                    HStack(spacing: 8) {
+                        preset(25, "Night")
+                        preset(50, "City")
+                        preset(75, "Cruise")
+                        preset(100, "Max")
+                    }
+                }
+                .padding(16)
+                .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
                 .padding(.horizontal, 16)
-            } else {
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 20) {
-                        HStack {
-                            Menu {
-                                Button("All lights") { garage.target = .all }
-                                ForEach(ZoneKind.assignable(for: garage.settings.car)) { zone in
-                                    Button(zone.title) { garage.target = .zone(zone) }
-                                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Color")
+                        .font(.system(size: 15, weight: .semibold))
+                    HStack(spacing: 8) {
+                        ForEach(Self.swatches, id: \.hex) { swatch in
+                            Button {
+                                SpeedDriveMonitor.shared.noteManualChange()
+                                garage.setColor(swatch.rgb)
                             } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(garage.target.title)
-                                        .foregroundStyle(.secondary)
-                                    Text("Color")
-                                        .font(.title.bold())
-                                }
-                            }
-                            Spacer()
-                            Toggle("Power", isOn: Binding(
-                                get: { powerOn },
-                                set: { garage.setPower($0) }
-                            ))
-                            .labelsHidden()
-                            .tint(shinnoRed)
-                            .accessibilityLabel(powerOn ? "Turn off" : "Turn on")
-                        }
-                        ColorWheelView(
-                            color: live?.color ?? RGB(r: 196, g: 18, b: 32),
-                            onChange: { garage.setColor($0, delivery: .live) },
-                            onCommit: { garage.setColor($0, delivery: .commit) }
-                        )
-                        // Brightness for solid colours — sits directly under the hex wheel.
-                        if live?.effectId == nil {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Brightness")
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    Text("\(live?.brightness ?? 80)%")
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                }
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(live?.brightness ?? 80) },
-                                        set: {
-                                            SpeedDriveMonitor.shared.noteManualChange()
-                                            garage.setBrightness(Int($0))
-                                        }
-                                    ),
-                                    in: 1...100
-                                )
-                                .tint(shinnoRed)
-                                HStack(spacing: 8) {
-                                    ForEach([25, 50, 75, 100], id: \.self) { preset in
-                                        Button {
-                                            SpeedDriveMonitor.shared.noteManualChange()
-                                            garage.setBrightness(preset)
-                                        } label: {
-                                            Text("\(preset)%")
-                                                .font(.caption.weight(.semibold))
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 8)
-                                                .background(
-                                                    (live?.brightness == preset ? Color.white : Color.white.opacity(0.08)),
-                                                    in: Capsule()
-                                                )
-                                                .foregroundStyle(live?.brightness == preset ? Color.black : Color.white.opacity(0.8))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 4)
-                        }
-                        HexColorField(
-                            color: live?.color ?? RGB(r: 196, g: 18, b: 32),
-                            onCommit: { garage.setColor($0) }
-                        )
-                        Text("Drag to preview · release to set on the kit")
-                            .font(.caption2)
-                            .foregroundStyle(Color.white.opacity(0.4))
-                            .frame(maxWidth: .infinity, alignment: .center)
-                        HStack(spacing: 8) {
-                            ForEach(Self.swatches, id: \.self) { swatch in
-                                Button { garage.setColor(swatch) } label: {
-                                    Circle()
-                                        .fill(swatch.color)
-                                        .frame(width: 28, height: 28)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(.white.opacity(live?.color == swatch ? 0.95 : 0.22), lineWidth: live?.color == swatch ? 2 : 1)
-                                        )
-                                        .shadow(color: live?.color == swatch ? swatch.color.opacity(0.7) : .clear, radius: 6)
-                                }
-                                .accessibilityLabel("Color swatch")
-                            }
-                        }
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            ForEach(GarageStore.scenes) { scene in
-                                Button {
-                                    garage.apply(scene)
-                                } label: {
-                                    VStack(spacing: 6) {
-                                        HexCell()
-                                            .fill(scene.color.r + scene.color.g + scene.color.b == 0 ? Color.white.opacity(0.12) : scene.color.color)
-                                            .frame(width: 22, height: 22)
-                                            .overlay(HexCell().stroke(.white.opacity(0.28), lineWidth: 1))
-                                        Text(scene.name)
-                                            .font(.caption)
-                                            .foregroundStyle(.white.opacity(0.85))
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                Circle()
+                                    .fill(swatch.rgb.color)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(.white.opacity(0.1), lineWidth: 1)
+                                        Circle().stroke(live?.color == swatch.rgb ? Color.white : Color.white.opacity(0.12), lineWidth: live?.color == swatch.rgb ? 2 : 1)
                                     )
-                                }
-                                .buttonStyle(.plain)
                             }
+                            .buttonStyle(.plain)
+                            .aspectRatio(1, contentMode: .fit)
+                            .accessibilityLabel(swatch.name)
                         }
                     }
-                    .padding(16)
+                    HexColorField(
+                        color: live?.color ?? RGB(r: 196, g: 18, b: 32),
+                        onCommit: {
+                            SpeedDriveMonitor.shared.noteManualChange()
+                            garage.setColor($0)
+                        }
+                    )
                 }
+                .padding(16)
+                .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.black)
     }
 
-    private static let swatches: [RGB] = [
-        RGB(r: 196, g: 18, b: 32),
-        RGB(r: 255, g: 252, b: 245),
-        RGB(r: 40, g: 210, b: 255),
-        RGB(r: 255, g: 150, b: 30),
-        RGB(r: 150, g: 40, b: 255),
-        RGB(r: 80, g: 255, b: 90),
-        RGB(r: 255, g: 80, b: 160),
-        RGB(r: 20, g: 80, b: 255),
+    private func preset(_ percent: Int, _ label: String) -> some View {
+        let on = live?.brightness == percent
+        return Button {
+            SpeedDriveMonitor.shared.noteManualChange()
+            garage.setBrightness(percent)
+        } label: {
+            VStack(spacing: 2) {
+                Text("\(percent)%")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 9, weight: .medium))
+                    .opacity(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .foregroundStyle(on ? Color.black : Color.white.opacity(0.7))
+            .background(on ? Color.white : Color(white: 0.16), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(garage.controllers.isEmpty)
+    }
+
+    private static let swatches: [(name: String, hex: String, rgb: RGB)] = [
+        ("Shinno red", "#C41220", RGB(r: 196, g: 18, b: 32)),
+        ("Warm white", "#FFF8F0", RGB(r: 255, g: 248, b: 240)),
+        ("Ice", "#28D2FF", RGB(r: 40, g: 210, b: 255)),
+        ("Amber", "#FF961E", RGB(r: 255, g: 150, b: 30)),
+        ("Violet", "#9628FF", RGB(r: 150, g: 40, b: 255)),
+        ("Green", "#2ECC71", RGB(r: 46, g: 204, b: 113)),
+        ("Pink", "#FF4FA3", RGB(r: 255, g: 79, b: 163)),
+        ("Blue", "#2F6BFF", RGB(r: 47, g: 107, b: 255)),
     ]
 }
 
@@ -398,7 +479,6 @@ struct ModesScreen: View {
     @State private var browser: ModesBrowser = .group(.run)
     @State private var query = ""
 
-    /// Prefer the dialect of a linked kit so G37/LEDDMX never shows Lotus ids.
     private var effectCar: CarKind {
         if garage.controllers.contains(where: { ElkProtocol.isLeddmxName($0.advertisedName) }) {
             return .g37
@@ -408,7 +488,7 @@ struct ModesScreen: View {
 
     private var pathsEnabled: Bool { garage.settings.car.supportsZonePaths }
 
-    var items: [LedEffect] {
+    private var items: [LedEffect] {
         let catalog = EffectsCatalog.effects(for: effectCar)
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !q.isEmpty { return catalog.filter { $0.name.lowercased().contains(q) } }
@@ -416,399 +496,339 @@ struct ModesScreen: View {
         return []
     }
 
-    var live: PairedController? { garage.selected.first }
-    var activePath: ZonePath? {
+    private var live: PairedController? { garage.selected.first ?? garage.controllers.first }
+    private var activePath: ZonePath? {
         guard pathsEnabled else { return nil }
         return ZonePaths.named(garage.activePathId ?? "", for: garage.settings.car)
     }
-    var speed: Int {
+    private var speed: Int {
         garage.activePathId == nil ? (live?.effectSpeed ?? 50) : garage.pathSpeed
     }
-    var hasDevices: Bool { !garage.controllers.isEmpty }
 
-    private func ensureBrowserMatchesCar() {
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                ShinnoHeader(subtitle: "Modes", trailing: .connected)
+
+                nowPlaying
+                    .padding(.horizontal, 16)
+
+                TextField("Search modes", text: $query)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 11)
+                    .background(Color(white: 0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                    .padding(.horizontal, 16)
+
+                if pathsEnabled, browser == .paths, query.isEmpty {
+                    Text("Paths jump zone to zone from your phone. Regular modes stay on each kit.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .padding(.horizontal, 16)
+                    if !garage.crossfireReady {
+                        Text("Crossfire needs a Left and Right kit on the same zone.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                            .padding(.horizontal, 16)
+                    }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if pathsEnabled {
+                            chip("Paths", selected: query.isEmpty && browser == .paths) {
+                                browser = .paths
+                                query = ""
+                            }
+                        }
+                        ForEach(EffectGroup.allCases) { group in
+                            chip(group.title, selected: query.isEmpty && browser == .group(group)) {
+                                browser = .group(group)
+                                query = ""
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+
+                if pathsEnabled && browser == .paths && query.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                        ForEach(ZonePaths.forCar(garage.settings.car)) { path in
+                            pathTile(path)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                } else if items.isEmpty {
+                    Text("No modes match that search.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 24)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                        ForEach(items) { effect in
+                            modeTile(effect)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.bottom, 16)
+        }
+        .background(Color.black)
+        .onAppear { syncBrowser() }
+        .onChange(of: garage.settings.car) { _, _ in syncBrowser() }
+    }
+
+    private var nowPlaying: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Group {
+                    if let path = activePath {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.black)
+                            .overlay(
+                                VStack(spacing: 4) {
+                                    ForEach(0..<3, id: \.self) { _ in
+                                        Capsule().fill(shinnoRed).frame(height: 4)
+                                    }
+                                }
+                                .padding(14)
+                            )
+                            .accessibilityLabel(path.name)
+                    } else if let effect = currentEffect {
+                        ModeGlyphView(effect: effect, speed: speed, animate: true, active: true, showsLegend: true, compact: true)
+                            .padding(8)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    } else {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.black)
+                            .overlay(Text("Pick a mode").font(.caption2).foregroundStyle(.secondary))
+                    }
+                }
+                .frame(width: 72, height: 72)
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(activePath?.name ?? currentEffect?.name ?? "No mode selected")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(activePath?.blurb ?? currentEffect.map { EffectsCatalog.summary(for: $0) } ?? "Choose a mode below")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.62))
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+
+            if let path = activePath {
+                HStack(spacing: 6) {
+                    ForEach(garage.settings.car.kitZones) { zone in
+                        Text(zone.title.uppercased())
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(garage.activePathZones.contains(zone) ? .white : Color.white.opacity(0.4))
+                            .background(garage.activePathZones.contains(zone) ? shinnoRed.opacity(0.35) : Color.white.opacity(0.06), in: Capsule())
+                    }
+                }
+            }
+
+            HStack {
+                Text("Speed")
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Text("\(speed)")
+                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Color.white.opacity(0.62))
+            }
+            Slider(
+                value: Binding(
+                    get: { Double(speed) },
+                    set: { value in
+                        SpeedDriveMonitor.shared.noteManualChange()
+                        if garage.activePathId != nil || browser == .paths {
+                            garage.pathSpeed = Int(value.rounded())
+                        } else {
+                            garage.setEffectSpeed(Int(value.rounded()))
+                        }
+                    }
+                ),
+                in: 0...100
+            )
+            .tint(.white)
+            HStack {
+                Text("SLOW")
+                Spacer()
+                Text("FAST")
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.4))
+        }
+        .padding(16)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private var currentEffect: LedEffect? {
+        guard garage.activePathId == nil, let id = live?.effectId else { return nil }
+        return EffectsCatalog.effects(for: effectCar).first { $0.id == id }
+    }
+
+    private func modeTile(_ effect: LedEffect) -> some View {
+        let selected = live?.effectId == effect.id && garage.activePathId == nil
+        return Button {
+            guard !garage.controllers.isEmpty else {
+                tab = .scan
+                return
+            }
+            SpeedDriveMonitor.shared.noteManualChange()
+            garage.setEffect(effect.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ModeGlyphView(effect: effect, speed: speed, animate: true, active: selected, showsLegend: true, compact: true)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                Text(effect.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(EffectsCatalog.summary(for: effect))
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .lineLimit(2)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(selected ? shinnoRed : Color.white.opacity(0.08), lineWidth: selected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pathTile(_ path: ZonePath) -> some View {
+        let locked = path.requiresSplitSides && !garage.crossfireReady
+        let selected = garage.activePathId == path.id
+        return Button {
+            guard !locked else { return }
+            guard !garage.controllers.isEmpty else {
+                tab = .scan
+                return
+            }
+            SpeedDriveMonitor.shared.noteManualChange()
+            if garage.activePathId == path.id {
+                garage.stopPath()
+            } else {
+                garage.startPath(path.id)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(path.name)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(path.blurb)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.58))
+                    .lineLimit(2)
+                if locked {
+                    Text("Needs 2 controllers")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+            .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(selected ? shinnoRed : Color.white.opacity(0.08), lineWidth: selected ? 1.5 : 1)
+            )
+            .opacity(locked ? 0.55 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+    }
+
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.62))
+                .background(selected ? shinnoRed : Color(white: 0.16), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func syncBrowser() {
         if !pathsEnabled, browser == .paths {
             browser = .group(.run)
             query = ""
             garage.stopPath()
         }
     }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Compact stage + now-playing so the mode grid stays above the fold.
-            VStack(spacing: 8) {
-                VehicleStageView(compact: true)
-                    .environmentObject(garage)
-
-                if !hasDevices {
-                    HStack(spacing: 8) {
-                        Text("Add kits on Scan to run modes.")
-                            .font(.caption2)
-                            .foregroundStyle(Color.white.opacity(0.55))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Scan") { tab = .scan }
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(shinnoRed, in: Capsule())
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Color(white: 0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
-                if let path = activePath {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Zone path · \(path.name)")
-                                .font(.caption.weight(.semibold))
-                            Text(path.blurb)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        Button("Stop") { garage.stopPath() }
-                            .font(.caption2.weight(.semibold))
-                            .buttonStyle(.bordered)
-                    }
-                    .padding(10)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                } else if let effect = EffectsCatalog.effects(for: effectCar).first(where: { $0.id == live?.effectId }),
-                          live?.power == true {
-                    // Only show now-playing when a mode is actually running — empty box wasted the fold.
-                    ModePlayingBar(effect: effect, speed: speed, powered: true)
-                }
-
-                HStack(spacing: 10) {
-                    Text(garage.activePathId == nil ? "Speed" : "Path")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                    Slider(
-                        value: Binding(
-                            get: { Double(speed) },
-                            set: {
-                                if pathsEnabled && (garage.activePathId != nil || browser == .paths) {
-                                    garage.pathSpeed = Int($0)
-                                } else if hasDevices {
-                                    garage.setEffectSpeed(Int($0))
-                                } else if pathsEnabled {
-                                    garage.pathSpeed = Int($0)
-                                }
-                            }
-                        ),
-                        in: 0...100
-                    )
-                    .tint(shinnoRed)
-                    .disabled(!hasDevices && garage.activePathId == nil)
-                    Text("\(speed)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, alignment: .trailing)
-                }
-
-                HStack(spacing: 8) {
-                    if browser != .paths {
-                        TextField("Search…", text: $query)
-                            .textFieldStyle(.roundedBorder)
-                            .textInputAutocapitalization(.never)
-                            .font(.caption)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            if pathsEnabled {
-                                modeChip("Paths", selected: query.isEmpty && browser == .paths) {
-                                    browser = .paths
-                                    query = ""
-                                }
-                            }
-                            ForEach(EffectGroup.allCases) { item in
-                                modeChip(item.title, selected: query.isEmpty && browser == .group(item)) {
-                                    browser = .group(item)
-                                    query = ""
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-
-            // Mode / path grid fills the remaining viewport.
-            Group {
-                if pathsEnabled && browser == .paths && query.isEmpty {
-                    ScrollView(showsIndicators: false) {
-                        LazyVGrid(
-                            columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                            spacing: 8
-                        ) {
-                            ForEach(ZonePaths.forCar(garage.settings.car)) { path in
-                                Button {
-                                    guard hasDevices else {
-                                        tab = .scan
-                                        return
-                                    }
-                                    if garage.activePathId == path.id {
-                                        garage.stopPath()
-                                    } else {
-                                        garage.startPath(path.id)
-                                    }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HexCell()
-                                            .fill(path.swatch.color)
-                                            .frame(width: 18, height: 18)
-                                            .overlay(HexCell().stroke(.white.opacity(0.4), lineWidth: 1))
-                                        Text(path.name)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        Text(path.blurb)
-                                            .font(.caption2)
-                                            .foregroundStyle(Color.white.opacity(0.68))
-                                            .multilineTextAlignment(.leading)
-                                            .lineLimit(2)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-                                    .padding(10)
-                                    .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(
-                                                garage.activePathId == path.id ? shinnoRed : Color.white.opacity(0.2),
-                                                lineWidth: 1
-                                            )
-                                    )
-                                    .opacity(hasDevices ? 1 : 0.72)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
-                    }
-                } else if items.isEmpty {
-                    Text("No modes match.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView(showsIndicators: false) {
-                        LazyVGrid(
-                            columns: [
-                                GridItem(.flexible(), spacing: 7),
-                                GridItem(.flexible(), spacing: 7),
-                                GridItem(.flexible(), spacing: 7),
-                            ],
-                            spacing: 7
-                        ) {
-                            ForEach(items) { effect in
-                                Button {
-                                    guard hasDevices else {
-                                        tab = .scan
-                                        return
-                                    }
-                                    garage.setEffect(effect.id)
-                                } label: {
-                                    VStack(spacing: 5) {
-                                        ModeGlyphView(
-                                            effect: effect,
-                                            speed: speed,
-                                            animate: true,
-                                            active: hasDevices && live?.power == true && live?.effectId == effect.id,
-                                            showsLegend: true,
-                                            compact: true
-                                        )
-                                        .frame(maxWidth: .infinity)
-                                        .opacity(hasDevices && live?.effectId != nil && live?.effectId != effect.id ? 0.78 : 1)
-                                        Text(effect.name)
-                                            .font(.system(size: 10, weight: .medium))
-                                            .foregroundStyle(Color.white.opacity(0.78))
-                                            .multilineTextAlignment(.center)
-                                            .lineLimit(2)
-                                            .minimumScaleFactor(0.75)
-                                            .frame(minHeight: 24, alignment: .top)
-                                    }
-                                    .padding(.vertical, 8)
-                                    .padding(.horizontal, 4)
-                                    .frame(maxWidth: .infinity)
-                                    .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .stroke(
-                                                live?.effectId == effect.id && garage.activePathId == nil
-                                                    ? shinnoRed.opacity(0.85)
-                                                    : Color.white.opacity(0.08),
-                                                lineWidth: 1.5
-                                            )
-                                    )
-                                    .opacity(hasDevices ? 1 : 0.72)
-                                }
-                                .buttonStyle(.plain)
-                                .id("mode-tile-\(effect.id)")
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .background(Color.black.ignoresSafeArea())
-        .onAppear { ensureBrowserMatchesCar() }
-        .onChange(of: garage.settings.car) { _, _ in ensureBrowserMatchesCar() }
-    }
-
-    private func modeChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.caption.weight(selected ? .semibold : .regular))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(selected ? shinnoRed : Color.white.opacity(0.1), in: Capsule())
-                .overlay(
-                    Capsule().stroke(selected ? shinnoRed : Color.white.opacity(0.18), lineWidth: 1)
-                )
-                .foregroundStyle(.white)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Slim now-playing strip — keeps the glyph readable without eating the mode grid.
-private struct ModePlayingBar: View {
-    var effect: LedEffect?
-    var speed: Int
-    var powered: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if let effect, powered {
-                ModeGlyphView(effect: effect, speed: speed, showsLegend: true, compact: true)
-                    .frame(width: 72, height: 64)
-            } else {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.04))
-                    .frame(width: 72, height: 64)
-                    .overlay(
-                        Text(effect == nil ? "Pick a mode" : "Power off")
-                            .font(.caption2)
-                            .foregroundStyle(Color.white.opacity(0.35))
-                            .multilineTextAlignment(.center)
-                            .padding(4)
-                    )
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Now playing")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(shinnoRed)
-                Text(effect?.name ?? "Pick a lighting mode")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .lineLimit(2)
-                if powered, effect != nil {
-                    Text("Speed \(speed)")
-                        .font(.caption2)
-                        .foregroundStyle(Color.white.opacity(0.4))
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color(white: 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
-    }
 }
 
 struct ScanScreen: View {
     @EnvironmentObject var garage: GarageStore
 
-    var unpaired: [CBPeripheralLite] {
+    private var unpaired: [CBPeripheralLite] {
         garage.hub.discovered
             .filter { peripheral in
                 let name = garage.hub.displayName(for: peripheral.identifier)
                 guard ElkProtocol.allowed(for: garage.settings.car, name: name) else { return false }
                 return !garage.controllers.contains { $0.id == peripheral.identifier }
             }
-            .map {
-                CBPeripheralLite(
-                    id: $0.identifier,
-                    name: garage.hub.displayName(for: $0.identifier)
-                )
-            }
+            .map { CBPeripheralLite(id: $0.identifier, name: garage.hub.displayName(for: $0.identifier)) }
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text(garage.hub.status)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if garage.hub.bluetoothState == .poweredOn {
-                        HStack {
-                            Label(
-                                garage.hub.scanning ? "Looking for kits" : "Scan paused",
-                                systemImage: "antenna.radiowaves.left.and.right"
-                            )
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Rescan") {
-                                garage.hub.startScan()
-                            }
-                            .font(.footnote.weight(.semibold))
-                            .tint(shinnoRed)
-                        }
-                    }
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                ShinnoHeader(subtitle: "Scan · \(garage.settings.car.title)")
+                Button {
+                    garage.hub.requestBluetoothAccess()
+                    garage.hub.startScan()
+                } label: {
+                    Text("Add a device")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(shinnoRed, in: Capsule())
                 }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
 
-                if garage.hub.bluetoothState != .poweredOn {
-                    Section {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(garage.hub.bluetoothState.title)
-                                .font(.headline)
-                            Text(garage.hub.bluetoothState.detail)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            if garage.hub.bluetoothState == .waiting {
-                                Button("Allow Bluetooth") {
-                                    garage.hub.requestBluetoothAccess()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(shinnoRed)
-                            } else if garage.hub.bluetoothState == .poweredOff || garage.hub.bluetoothState == .unauthorized {
-                                Button("Open Settings") {
-                                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                                        UIApplication.shared.open(url)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
+                Text("Bluetooth must be on. Nearby Shinno kits will appear below. New kits start as both sides.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .padding(.horizontal, 16)
 
-                Section("Nearby") {
-                    if unpaired.isEmpty, garage.hub.bluetoothState == .poweredOn {
-                        Text("No kits yet. Power the Shinno products, stand near the car, then tap Rescan.")
-                            .foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    if unpaired.isEmpty {
+                        Text(garage.hub.bluetoothState == .poweredOn
+                             ? "No kits yet. Power the Shinno products and stand near the car."
+                             : garage.hub.bluetoothState.detail)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
                     }
                     ForEach(unpaired) { item in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name)
-                                Text(modelHint(item.name))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("Nearby · \(garage.settings.car.title)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.white.opacity(0.55))
                             }
                             Spacer()
                             Button("Add") {
@@ -816,36 +836,43 @@ struct ScanScreen: View {
                                     Task { await garage.pair(peripheral) }
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(shinnoRed)
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.white, in: Capsule())
+                            .foregroundStyle(.black)
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
                     ForEach(garage.controllers) { controller in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(controller.name)
+                                    .font(.system(size: 14, weight: .semibold))
                                 Text(controller.advertisedName)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.white.opacity(0.55))
                             }
                             Spacer()
-                            Text(controller.connected ? "Connected" : "Added")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text(controller.connected ? "Added" : "Saved")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.45))
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
                 }
-            }
-            .navigationTitle("Scan")
-            .onAppear {
-                garage.hub.requestBluetoothAccess()
-                garage.hub.startScan()
+                .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .padding(.horizontal, 16)
             }
         }
-    }
-
-    private func modelHint(_ name: String) -> String {
-        "Bluetooth · tap Add to pair"
+        .background(Color.black)
+        .onAppear {
+            garage.hub.requestBluetoothAccess()
+            garage.hub.startScan()
+        }
     }
 }
 
@@ -859,119 +886,268 @@ struct DevicesScreen: View {
     @Binding var tab: AppTab
 
     var body: some View {
-        NavigationStack {
-            Group {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                ShinnoHeader(subtitle: "Devices", trailing: .activeCar)
+                Text(topology)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .padding(.horizontal, 16)
+
+                HStack(spacing: 8) {
+                    setupChip("1 controller", selected: !anyDual)
+                    setupChip("2 controllers", selected: anyDual)
+                }
+                .padding(.horizontal, 16)
+
+                HStack(spacing: 8) {
+                    Button("Go to Scan") { tab = .scan }
+                        .frame(maxWidth: .infinity)
+                    Button("Clear all", role: .destructive) { garage.forgetAll() }
+                        .frame(maxWidth: .infinity)
+                        .disabled(garage.controllers.isEmpty)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .buttonStyle(.plain)
+                .padding(.vertical, 11)
+                .background(Color.white.opacity(0.06), in: Capsule())
+                .padding(.horizontal, 16)
+
                 if garage.controllers.isEmpty {
-                    ContentUnavailableView {
-                        Label("No devices", systemImage: "cpu")
-                    } description: {
-                        Text("Scan to add the lighting devices on your car. Assign Emblem, Mirrors, or Bumper after they join.")
-                    } actions: {
-                        Button("Go to Scan") { tab = .scan }
-                            .buttonStyle(.borderedProminent)
-                            .tint(shinnoRed)
-                    }
-                } else {
-                    List {
-                        ForEach(garage.controllers) { controller in
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Circle()
-                                        .fill(controller.connected ? (controller.power ? controller.color.color : .gray) : Color.white.opacity(0.25))
-                                        .frame(width: 10, height: 10)
-                                    TextField("Name", text: Binding(
-                                        get: { controller.name },
-                                        set: { garage.rename(controller.id, $0) }
-                                    ))
-                                    Button("Remove", role: .destructive) {
-                                        garage.forget(controller.id)
-                                    }
-                                }
-                                Picker("Zone", selection: Binding(
-                                    get: { controller.zone },
-                                    set: { garage.setZone(controller.id, $0) }
-                                )) {
-                                    ForEach(ZoneKind.assignable(for: garage.settings.car)) { zone in
-                                        Text(zone.title).tag(zone)
-                                    }
-                                }
-                                sidePicker(for: controller)
-                                HStack {
-                                    Text(controller.advertisedName)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Text(controller.connected ? "Connected" : "Disconnected")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                HStack {
-                                    Button(controller.connected ? "Disconnect" : "Connect") {
-                                        if controller.connected {
-                                            garage.disconnect(controller.id)
-                                        } else {
-                                            Task { await garage.connect(controller.id) }
-                                        }
-                                    }
-                                    .buttonStyle(.bordered)
-                                    Spacer()
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                        .onDelete { indexSet in
-                            let ids = indexSet.map { garage.controllers[$0].id }
-                            ids.forEach { garage.forget($0) }
-                        }
-                        Button("Clear all", role: .destructive) {
-                            garage.forgetAll()
-                        }
-                    }
+                    Text("Scan to add the lighting devices on your car.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .padding(.horizontal, 16)
+                }
+
+                ForEach(garage.controllers) { controller in
+                    deviceCard(controller)
+                        .padding(.horizontal, 16)
                 }
             }
-            .navigationTitle("Devices")
+            .padding(.bottom, 16)
         }
+        .background(Color.black)
     }
 
-    @ViewBuilder
-    private func sidePicker(for controller: PairedController) -> some View {
-        let peers = garage.controllers(in: controller.zone)
-        if controller.zone == .emblem {
-            Text("Center only")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } else if controller.zone == .mirrors || controller.zone == .bumper {
-            if peers.count < 2 {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Both sides")
-                        .font(.subheadline.weight(.semibold))
-                    Text("One controller runs both sides. Add a second controller to pick Left or Right.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Picker("Side", selection: Binding(
-                    get: { controller.side },
-                    set: { garage.setSide(controller.id, $0) }
-                )) {
-                    Text("Left").tag(KitSide.left)
-                    Text("Right").tag(KitSide.right)
-                    Text("Both sides").tag(KitSide.both)
-                }
-                .pickerStyle(.segmented)
+    private var anyDual: Bool {
+        garage.settings.car.kitZones.contains { garage.controllers(in: $0).count >= 2 }
+    }
+
+    private var topology: String {
+        garage.settings.car.kitZones.map { zone in
+            let kits = garage.controllers(in: zone)
+            if zone == .emblem {
+                return "Emblem: \(kits.isEmpty ? "none" : garage.controllerCountLabel(for: zone))"
             }
+            if kits.count >= 2 {
+                return "\(zone.title): 2 controllers (Left + Right)"
+            }
+            return "\(zone.title): \(kits.isEmpty ? "none" : "1 controller (both sides)")"
+        }.joined(separator: " · ")
+    }
+
+    private func setupChip(_ title: String, selected: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .foregroundStyle(selected ? Color.black : Color.white.opacity(0.7))
+            .background(selected ? Color.white : Color(white: 0.14), in: Capsule())
+    }
+
+    private func deviceCard(_ controller: PairedController) -> some View {
+        let peers = garage.controllers(in: controller.zone)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Circle()
+                    .fill(controller.connected ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.25))
+                    .frame(width: 8, height: 8)
+                Text(controller.name)
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Text(garage.controllerCountLabel(for: controller.zone))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.06), in: Capsule())
+            }
+            TextField("Name", text: Binding(
+                get: { controller.name },
+                set: { garage.rename(controller.id, $0) }
+            ))
+            .padding(10)
+            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack(spacing: 6) {
+                ForEach(ZoneKind.assignable(for: garage.settings.car)) { zone in
+                    Button(zone.title) { garage.setZone(controller.id, zone) }
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(controller.zone == zone ? .white : Color.white.opacity(0.65))
+                        .background(controller.zone == zone ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+
+            if controller.zone == .emblem {
+                Text("Center only")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.28), in: Capsule())
+            } else if controller.zone == .mirrors || controller.zone == .bumper {
+                Text("Side")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                HStack(spacing: 6) {
+                    sideButton(controller, .left, enabled: peers.count >= 2)
+                    sideButton(controller, .right, enabled: peers.count >= 2)
+                    sideButton(controller, .both, enabled: true)
+                }
+                Text(sideHelp(controller, peers: peers.count))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.55))
+            }
+
+            HStack(spacing: 8) {
+                Button(controller.connected ? "Disconnect" : "Connect") {
+                    if controller.connected {
+                        garage.disconnect(controller.id)
+                    } else {
+                        Task { await garage.connect(controller.id) }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                Button("Remove", role: .destructive) { garage.forget(controller.id) }
+                    .frame(maxWidth: .infinity)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .buttonStyle(.plain)
+            .padding(.vertical, 10)
+            .background(Color.white.opacity(0.06), in: Capsule())
         }
+        .padding(16)
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private func sideButton(_ controller: PairedController, _ side: KitSide, enabled: Bool) -> some View {
+        let on = controller.side == side || (side == .both && controller.side == .both)
+        return Button(side.title) {
+            guard enabled else { return }
+            garage.setSide(controller.id, side)
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .foregroundStyle(!enabled ? Color.white.opacity(0.28) : (on ? .white : Color.white.opacity(0.7)))
+        .background(on && enabled ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    private func sideHelp(_ controller: PairedController, peers: Int) -> String {
+        if peers < 2 {
+            return "One controller runs both sides. Add a second controller to pick Left or Right."
+        }
+        if controller.side == .left { return "This kit is the left side. Keep the other on Right." }
+        if controller.side == .right { return "This kit is the right side. Keep the other on Left." }
+        return "Both controllers can share a side, or split Left and Right."
+    }
+}
+
+struct GarageScreen: View {
+    @EnvironmentObject var garage: GarageStore
+    @Binding var overlay: OverlayScreen?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { overlay = nil } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(Color(white: 0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            ShinnoHeader(subtitle: "Garage")
+            Text("Pick the car you’re working on. Kits stay with that car.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.white.opacity(0.55))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+
+            VStack(spacing: 8) {
+                ForEach(CarKind.allCases) { car in
+                    Button {
+                        garage.setCar(car)
+                        overlay = nil
+                    } label: {
+                        HStack(spacing: 12) {
+                            Ellipse()
+                                .stroke(Color.white.opacity(0.4), lineWidth: 1)
+                                .frame(width: 42, height: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(car.title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text(carDetail(car))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.white.opacity(0.55))
+                            }
+                            Spacer()
+                            Text(car.enabled ? "\(garage.deviceCount(for: car))" : "—")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                        }
+                        .padding(12)
+                        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(car == garage.settings.car ? shinnoRed.opacity(0.7) : Color.clear, lineWidth: 1)
+                        )
+                        .opacity(car.enabled ? 1 : 0.5)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!car.enabled)
+                }
+            }
+            .padding(12)
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .padding(.horizontal, 16)
+            Spacer()
+        }
+        .foregroundStyle(.white)
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private func carDetail(_ car: CarKind) -> String {
+        if !car.enabled { return "Coming soon" }
+        if car == .g37 { return "Emblem only" }
+        return "Emblem, mirrors, bumper"
     }
 }
 
 @MainActor
 final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let shared = SpeedDriveMonitor()
-    @Published var label = "Waiting for speed"
+    @Published var statusLine = "Speed Drive"
+    @Published var mphLabel = "— mph"
     private let manager = CLLocationManager()
     private weak var garage: GarageStore?
     private var lastBand = ""
     private var manualHold = false
+    private var queueIndex = 0
+    private var queueTimer: Timer?
+    private var lastMph: Double = 0
 
     override init() {
         super.init()
@@ -981,6 +1157,9 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
 
     func noteManualChange() {
         manualHold = true
+        queueTimer?.invalidate()
+        queueTimer = nil
+        statusLine = "Speed Drive · manual"
     }
 
     func sync(garage: GarageStore) {
@@ -988,9 +1167,13 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
         if garage.settings.speedDrive {
             manager.requestWhenInUseAuthorization()
             manager.startUpdatingLocation()
+            statusLine = "Speed Drive · waiting for speed"
         } else {
             manager.stopUpdatingLocation()
-            label = "Off"
+            queueTimer?.invalidate()
+            queueTimer = nil
+            statusLine = "Speed Drive"
+            mphLabel = "— mph"
             lastBand = ""
             manualHold = false
         }
@@ -1006,25 +1189,51 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
 
     private func apply(mph: Double) {
         guard let garage, garage.settings.speedDrive else { return }
-        let band: String
-        let brightness: Int
-        if mph < 5 {
-            band = "Parked"
-            brightness = 25
-        } else if mph < 40 {
-            band = "City"
-            brightness = 50
+        lastMph = mph
+        let band = garage.settings.speedDriveConfig.band(forMph: mph)
+        mphLabel = "\(Int(mph.rounded())) mph"
+        let stepTitle = band.queue.first?.title
+        if let stepTitle, band.queue.count > 1 {
+            statusLine = "Speed Drive · \(band.name) · \(stepTitle)"
+        } else if let stepTitle {
+            statusLine = "Speed Drive · \(band.name) · \(stepTitle)"
         } else {
-            band = "Highway"
-            brightness = 100
+            statusLine = "Speed Drive · \(band.name) · \(band.colorName)"
         }
-        label = "\(band) · \(Int(mph.rounded())) mph"
-        if band != lastBand {
-            lastBand = band
+        if band.id != lastBand {
+            if garage.settings.speedDriveConfig.finishStepFirst, !lastBand.isEmpty, queueTimer != nil {
+                return
+            }
+            lastBand = band.id
             manualHold = false
+            queueIndex = 0
+            startBand(band)
         }
-        if !manualHold {
-            garage.setBrightness(brightness)
+    }
+
+    private func startBand(_ band: SpeedBand) {
+        guard let garage, !manualHold else { return }
+        garage.applySpeedBand(band, stepIndex: queueIndex)
+        queueTimer?.invalidate()
+        let looping = garage.settings.speedDriveConfig.allows(.queues) && band.queue.count > 1
+        guard looping else { return }
+        let seconds = max(3, band.queue[queueIndex].seconds)
+        queueTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let garage = self.garage, !self.manualHold else { return }
+                let live = garage.settings.speedDriveConfig.band(forMph: self.lastMph)
+                if live.id != self.lastBand {
+                    self.lastBand = live.id
+                    self.manualHold = false
+                    self.queueIndex = 0
+                    self.startBand(live)
+                    return
+                }
+                guard !live.queue.isEmpty else { return }
+                self.queueIndex = (self.queueIndex + 1) % live.queue.count
+                self.statusLine = "Speed Drive · \(live.name) · \(live.queue[self.queueIndex].title)"
+                self.startBand(live)
+            }
         }
     }
 }
@@ -1037,22 +1246,29 @@ private struct HexColorField: View {
     var body: some View {
         HStack(spacing: 10) {
             Text("Hex")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.62))
             TextField("#C41220", text: $draft)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-                .font(.system(.body, design: .monospaced))
+                .font(.system(size: 14, weight: .semibold, design: .monospaced))
                 .onSubmit { commit() }
+                .onChange(of: draft) { _, next in
+                    let compact = next.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if compact.count == 6 || compact.count == 7, let parsed = RGB.parse(hex: compact) {
+                        onCommit(parsed)
+                    }
+                }
             Circle()
                 .fill(color.color)
-                .frame(width: 22, height: 22)
+                .frame(width: 32, height: 32)
+                .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
         }
-        .padding(10)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onAppear { draft = color.hex }
         .onChange(of: color) { _, next in
-            draft = next.hex
+            if RGB.parse(hex: draft) != next {
+                draft = next.hex
+            }
         }
     }
 
