@@ -483,7 +483,7 @@ enum EffectsCatalog {
         if name.contains("open") { return "Opens from the middle" }
         if name.contains("flow") || name.contains("dream") { return "Soft moving bands" }
         if name.contains("running") || name.contains("run") { return "Moves down the LEDs" }
-        if name.contains("trans") || name.contains("color") && effect.group == .trans { return "Wipes from one color to the next" }
+        if name.contains("trans") || (name.contains("color") && effect.group == .trans) { return "Wipes from one color to the next" }
         if name.contains("auto") { return "Cycles patterns for you" }
         if name.contains("magic") { return "Built-in pattern" }
         if name.contains("marquee") { return "Marquee chase" }

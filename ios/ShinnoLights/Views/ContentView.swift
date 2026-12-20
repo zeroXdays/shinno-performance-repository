@@ -627,7 +627,7 @@ struct ModesScreen: View {
                             .font(.system(size: 10, weight: .bold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
-                            .foregroundStyle(garage.activePathZones.contains(zone) ? .white : Color.white.opacity(0.4))
+                            .foregroundStyle(garage.activePathZones.contains(zone) ? Color.white : Color.white.opacity(0.4))
                             .background(garage.activePathZones.contains(zone) ? shinnoRed.opacity(0.35) : Color.white.opacity(0.06), in: Capsule())
                     }
                 }
@@ -986,7 +986,7 @@ struct DevicesScreen: View {
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .foregroundStyle(controller.zone == zone ? .white : Color.white.opacity(0.65))
+                        .foregroundStyle(controller.zone == zone ? Color.white : Color.white.opacity(0.65))
                         .background(controller.zone == zone ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
                 }
             }
@@ -1044,7 +1044,7 @@ struct DevicesScreen: View {
         .font(.system(size: 12, weight: .semibold))
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .foregroundStyle(!enabled ? Color.white.opacity(0.28) : (on ? .white : Color.white.opacity(0.7)))
+        .foregroundStyle(!enabled ? Color.white.opacity(0.28) : (on ? Color.white : Color.white.opacity(0.7)))
         .background(on && enabled ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
         .buttonStyle(.plain)
         .disabled(!enabled)

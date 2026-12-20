@@ -257,7 +257,7 @@ private struct FlowLeverRow: View {
                             .font(.system(size: 11, weight: .semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
-                            .foregroundStyle(on ? .white : Color.white.opacity(0.55))
+                            .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
                             .background(on ? shinnoRed.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -465,7 +465,7 @@ struct SpeedBandEditor: View {
             .font(.system(size: 12, weight: .semibold))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .foregroundStyle(selected ? .white : Color.white.opacity(0.65))
+            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.65))
             .background(selected ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
             .buttonStyle(.plain)
     }
