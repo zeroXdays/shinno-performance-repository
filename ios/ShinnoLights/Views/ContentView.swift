@@ -620,7 +620,7 @@ struct ModesScreen: View {
                 Spacer(minLength: 0)
             }
 
-            if let path = activePath {
+            if activePath != nil {
                 HStack(spacing: 6) {
                     ForEach(garage.settings.car.kitZones) { zone in
                         Text(zone.title.uppercased())
@@ -1146,7 +1146,7 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
     private var lastBand = ""
     private var manualHold = false
     private var queueIndex = 0
-    private var queueTimer: Timer?
+    private var queueTask: Task<Void, Never>?
     private var lastMph: Double = 0
 
     override init() {
@@ -1157,8 +1157,8 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
 
     func noteManualChange() {
         manualHold = true
-        queueTimer?.invalidate()
-        queueTimer = nil
+        queueTask?.cancel()
+        queueTask = nil
         statusLine = "Speed Drive · manual"
     }
 
@@ -1170,8 +1170,8 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
             statusLine = "Speed Drive · waiting for speed"
         } else {
             manager.stopUpdatingLocation()
-            queueTimer?.invalidate()
-            queueTimer = nil
+            queueTask?.cancel()
+            queueTask = nil
             statusLine = "Speed Drive"
             mphLabel = "— mph"
             lastBand = ""
@@ -1201,7 +1201,7 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
             statusLine = "Speed Drive · \(band.name) · \(band.colorName)"
         }
         if band.id != lastBand {
-            if garage.settings.speedDriveConfig.finishStepFirst, !lastBand.isEmpty, queueTimer != nil {
+            if garage.settings.speedDriveConfig.finishStepFirst, !lastBand.isEmpty, queueTask != nil {
                 return
             }
             lastBand = band.id
@@ -1214,26 +1214,26 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
     private func startBand(_ band: SpeedBand) {
         guard let garage, !manualHold else { return }
         garage.applySpeedBand(band, stepIndex: queueIndex)
-        queueTimer?.invalidate()
+        queueTask?.cancel()
+        queueTask = nil
         let looping = garage.settings.speedDriveConfig.allows(.queues) && band.queue.count > 1
         guard looping else { return }
         let seconds = max(3, band.queue[queueIndex].seconds)
-        queueTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, let garage = self.garage, !self.manualHold else { return }
-                let live = garage.settings.speedDriveConfig.band(forMph: self.lastMph)
-                if live.id != self.lastBand {
-                    self.lastBand = live.id
-                    self.manualHold = false
-                    self.queueIndex = 0
-                    self.startBand(live)
-                    return
-                }
-                guard !live.queue.isEmpty else { return }
-                self.queueIndex = (self.queueIndex + 1) % live.queue.count
-                self.statusLine = "Speed Drive · \(live.name) · \(live.queue[self.queueIndex].title)"
+        queueTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+            guard let self, !Task.isCancelled, let garage = self.garage, !self.manualHold else { return }
+            let live = garage.settings.speedDriveConfig.band(forMph: self.lastMph)
+            if live.id != self.lastBand {
+                self.lastBand = live.id
+                self.manualHold = false
+                self.queueIndex = 0
                 self.startBand(live)
+                return
             }
+            guard !live.queue.isEmpty else { return }
+            self.queueIndex = (self.queueIndex + 1) % live.queue.count
+            self.statusLine = "Speed Drive · \(live.name) · \(live.queue[self.queueIndex].title)"
+            self.startBand(live)
         }
     }
 }
