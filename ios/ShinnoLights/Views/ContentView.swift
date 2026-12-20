@@ -14,7 +14,7 @@ enum AppTab: Hashable {
     case color, modes, scan, devices
 }
 
-private enum OverlayScreen: Hashable {
+enum OverlayScreen: Hashable {
     case garage, settings
 }
 
