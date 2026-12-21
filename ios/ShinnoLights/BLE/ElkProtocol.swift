@@ -9,6 +9,18 @@ struct RGB: Equatable, Codable, Hashable {
     var color: Color {
         Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
     }
+
+    var hex: String { String(format: "#%02X%02X%02X", r, g, b) }
+
+    static func parse(hex raw: String) -> RGB? {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if value.hasPrefix("#") { value.removeFirst() }
+        if value.count == 3 {
+            value = value.map { "\($0)\($0)" }.joined()
+        }
+        guard value.count == 6, let int = Int(value, radix: 16) else { return nil }
+        return RGB(r: (int >> 16) & 0xFF, g: (int >> 8) & 0xFF, b: int & 0xFF)
+    }
 }
 
 enum FrameSlot: Equatable, Hashable {

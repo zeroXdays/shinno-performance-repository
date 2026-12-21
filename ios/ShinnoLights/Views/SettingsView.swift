@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var feedback = ""
     @State private var editingBandId: String?
+    @State private var selectedBandId = "city"
 
     var body: some View {
         NavigationStack {
@@ -44,7 +45,10 @@ struct SettingsView: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
                             ForEach(garage.settings.speedDriveConfig.bands) { band in
-                                Button { editingBandId = band.id } label: {
+                                Button {
+                                    selectedBandId = band.id
+                                    editingBandId = band.id
+                                } label: {
                                     bandCard(band)
                                 }
                                 .buttonStyle(.plain)
@@ -53,7 +57,7 @@ struct SettingsView: View {
                         .padding(14)
 
                         Button {
-                            editingBandId = garage.settings.speedDriveConfig.bands.first(where: { $0.id == "city" })?.id
+                            editingBandId = garage.settings.speedDriveConfig.bands.first(where: { $0.id == selectedBandId })?.id
                                 ?? garage.settings.speedDriveConfig.bands.first?.id
                         } label: {
                             HStack {
@@ -72,8 +76,16 @@ struct SettingsView: View {
 
                     sectionLabel("Bluetooth")
                     VStack(spacing: 0) {
-                        toggleRow("Auto-reconnect", nil, isOn: $garage.settings.autoConnect)
-                        toggleRow("Remember devices", nil, isOn: $garage.settings.rememberDevices)
+                        toggleRow(
+                            "Auto-reconnect",
+                            "When a saved device powers on, link again and restore the last color and mode.",
+                            isOn: $garage.settings.autoConnect
+                        )
+                        toggleRow(
+                            "Remember devices",
+                            "Keep names and colors, and reconnect those devices the next time they are on.",
+                            isOn: $garage.settings.rememberDevices
+                        )
                     }
                     .background(cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -118,16 +130,24 @@ struct SettingsView: View {
                             LegalDocumentView(title: LegalCopy.termsTitle, bodyText: LegalCopy.termsBody)
                         }
                         .padding(14)
+                        NavigationLink(LegalCopy.updatesTitle) {
+                            LegalDocumentView(title: LegalCopy.updatesTitle, bodyText: LegalCopy.updatesBody)
+                        }
+                        .padding(14)
                         NavigationLink("Feedback") {
                             FeedbackView(message: $feedback)
                         }
                         .padding(14)
+                        Link("Website", destination: LegalCopy.siteURL)
+                            .padding(14)
+                        Link("Email support", destination: LegalCopy.supportMailto)
+                            .padding(14)
                     }
                     .foregroundStyle(.white)
                     .background(cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-                    Text("\(LegalCopy.legalName) · \(LegalCopy.version)")
+                    Text("\(LegalCopy.legalName) · \(LegalCopy.version) (\(LegalCopy.build))")
                         .font(.footnote)
                         .foregroundStyle(Color.white.opacity(0.45))
                         .padding(.bottom, 24)
@@ -150,7 +170,7 @@ struct SettingsView: View {
     }
 
     private var selectedBandName: String {
-        garage.settings.speedDriveConfig.bands.first(where: { $0.id == "city" })?.name ?? "City"
+        garage.settings.speedDriveConfig.bands.first(where: { $0.id == selectedBandId })?.name ?? "City"
     }
 
     private var cardBackground: some View {
@@ -233,7 +253,7 @@ struct SettingsView: View {
         .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(band.id == "city" ? shinnoRed.opacity(0.55) : Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(band.id == selectedBandId ? shinnoRed.opacity(0.55) : Color.white.opacity(0.06), lineWidth: 1)
         )
     }
 }
@@ -328,6 +348,49 @@ struct SpeedBandEditor: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    HexColorField(
+                        color: band.color,
+                        onCommit: { rgb in
+                            update {
+                                $0.color = rgb
+                                $0.colorName = rgb.hex
+                            }
+                        }
+                    )
+                    HStack {
+                        Text("Path speed")
+                        Spacer()
+                        Text("\(band.pathSpeed)")
+                            .foregroundStyle(Color.white.opacity(0.55))
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    Slider(
+                        value: Binding(
+                            get: { Double(band.pathSpeed) },
+                            set: { value in update { $0.pathSpeed = Int(value.rounded()) } }
+                        ),
+                        in: 0...100
+                    )
+                    .tint(.white)
+                }
+
+                editorCard("Speed range") {
+                    Stepper("From \(Int(band.minMph)) mph", value: Binding(
+                        get: { band.minMph },
+                        set: { value in update { $0.minMph = max(0, value) } }
+                    ), in: 0.0...120.0, step: 1)
+                    .font(.system(size: 14, weight: .semibold))
+                    if band.maxMph != nil {
+                        Stepper("Until \(Int(band.maxMph ?? 0)) mph", value: Binding(
+                            get: { band.maxMph ?? band.minMph + 1 },
+                            set: { value in update { $0.maxMph = max($0.minMph + 1, value) } }
+                        ), in: 1.0...160.0, step: 1)
+                        .font(.system(size: 14, weight: .semibold))
+                    } else {
+                        Text("This band stays active above \(Int(band.minMph)) mph.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                    }
                 }
 
                 editorCard("Animation queue") {
@@ -350,6 +413,21 @@ struct SpeedBandEditor: View {
                                     .foregroundStyle(Color.white.opacity(0.5))
                             }
                             Spacer()
+                            Stepper("", value: Binding(
+                                get: { step.seconds },
+                                set: { value in
+                                    update { band in
+                                        guard let stepIndex = band.queue.firstIndex(where: { $0.id == step.id }) else { return }
+                                        band.queue[stepIndex].seconds = min(60, max(3, value))
+                                    }
+                                }
+                            ), in: 3...60)
+                            .labelsHidden()
+                            .frame(width: 94)
+                            Button("Up") { moveStep(step.id, by: -1) }
+                                .disabled(index == 0)
+                            Button("Down") { moveStep(step.id, by: 1) }
+                                .disabled(index == band.queue.count - 1)
                             Button("Remove") {
                                 update { $0.queue.removeAll { $0.id == step.id } }
                             }
@@ -447,6 +525,15 @@ struct SpeedBandEditor: View {
     private func update(_ body: (inout SpeedBand) -> Void) {
         guard let index = garage.settings.speedDriveConfig.bands.firstIndex(where: { $0.id == bandId }) else { return }
         body(&garage.settings.speedDriveConfig.bands[index])
+    }
+
+    private func moveStep(_ id: String, by offset: Int) {
+        update { band in
+            guard let index = band.queue.firstIndex(where: { $0.id == id }) else { return }
+            let next = index + offset
+            guard band.queue.indices.contains(next) else { return }
+            band.queue.swapAt(index, next)
+        }
     }
 
     private func editorCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

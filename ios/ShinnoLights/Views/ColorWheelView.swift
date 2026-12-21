@@ -223,9 +223,3 @@ private func rgbToHsv(_ rgb: RGB) -> (h: Double, s: Double, v: Double) {
     let s = maxV == 0 ? 0 : d / maxV
     return (h, s, maxV)
 }
-
-private extension RGB {
-    var hex: String {
-        String(format: "#%02X%02X%02X", r, g, b)
-    }
-}

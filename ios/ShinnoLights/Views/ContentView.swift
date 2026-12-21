@@ -399,6 +399,23 @@ struct ColorScreen: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Color")
                         .font(.system(size: 15, weight: .semibold))
+                    ColorWheelView(
+                        color: live?.color ?? RGB(r: 196, g: 18, b: 32),
+                        onChange: {
+                            SpeedDriveMonitor.shared.noteManualChange()
+                            garage.setColor($0, delivery: .live)
+                        },
+                        onCommit: {
+                            SpeedDriveMonitor.shared.noteManualChange()
+                            garage.setColor($0, delivery: .commit)
+                        }
+                    )
+                    .disabled(garage.controllers.isEmpty)
+                    .opacity(garage.controllers.isEmpty ? 0.45 : 1)
+                    Text("Drag to preview · release to set on the kit")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .frame(maxWidth: .infinity)
                     HStack(spacing: 8) {
                         ForEach(Self.swatches, id: \.hex) { swatch in
                             Button {
@@ -1167,7 +1184,16 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
         if garage.settings.speedDrive {
             manager.requestWhenInUseAuthorization()
             manager.startUpdatingLocation()
-            statusLine = "Speed Drive · waiting for speed"
+            if manualHold {
+                statusLine = "Speed Drive · manual"
+            } else if lastBand.isEmpty {
+                statusLine = "Speed Drive · waiting for speed"
+            } else {
+                // Band edits should reach the lights without waiting for the next speed sample.
+                let band = garage.settings.speedDriveConfig.band(forMph: lastMph)
+                lastBand = band.id
+                startBand(band)
+            }
         } else {
             manager.stopUpdatingLocation()
             queueTask?.cancel()
@@ -1238,7 +1264,7 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
     }
 }
 
-private struct HexColorField: View {
+struct HexColorField: View {
     var color: RGB
     var onCommit: (RGB) -> Void
     @State private var draft = ""
@@ -1279,19 +1305,5 @@ private struct HexColorField: View {
         } else {
             draft = color.hex
         }
-    }
-}
-
-private extension RGB {
-    var hex: String { String(format: "#%02X%02X%02X", r, g, b) }
-
-    static func parse(hex raw: String) -> RGB? {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if value.hasPrefix("#") { value.removeFirst() }
-        if value.count == 3 {
-            value = value.map { "\($0)\($0)" }.joined()
-        }
-        guard value.count == 6, let int = Int(value, radix: 16) else { return nil }
-        return RGB(r: (int >> 16) & 0xFF, g: (int >> 8) & 0xFF, b: int & 0xFF)
     }
 }
