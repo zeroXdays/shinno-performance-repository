@@ -268,7 +268,9 @@ private struct FlowLeverRow: View {
                 ForEach(SpeedLever.allCases) { lever in
                     let on = config.levers.contains(lever)
                     Button {
-                        config.setLever(lever, on: !on)
+                        var next = config
+                        next.setLever(lever, on: !on)
+                        config = next
                     } label: {
                         Text(lever.title)
                             .font(.system(size: 11, weight: .semibold))
