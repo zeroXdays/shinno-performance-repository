@@ -6,7 +6,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var feedback = ""
     @State private var editingBandId: String?
-    @State private var selectedBandId = "city"
 
     var body: some View {
         NavigationStack {
@@ -29,14 +28,17 @@ struct SettingsView: View {
                     VStack(spacing: 0) {
                         toggleRow(
                             "Use phone speed",
-                            "Changes lights from phone GPS speed. Touching Color or Modes takes over.",
+                            "Reads GPS speed and applies the matching band. Touching Color or Modes takes over until the band changes.",
                             isOn: $garage.settings.speedDrive
                         )
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Can change")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
-                            FlowLeverRow(levers: $garage.settings.speedDriveConfig.levers)
+                            Text("Queues needs Animations. A queue loops only when it has more than one step.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.white.opacity(0.45))
+                            FlowLeverRow(config: $garage.settings.speedDriveConfig)
                         }
                         .padding(14)
 
@@ -44,9 +46,11 @@ struct SettingsView: View {
                             Text("Speed bands")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
+                            Text("Bands share an edge, so each speed lands in one band. Tap a band to set its look and queue.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.white.opacity(0.45))
                             ForEach(garage.settings.speedDriveConfig.bands) { band in
                                 Button {
-                                    selectedBandId = band.id
                                     editingBandId = band.id
                                 } label: {
                                     bandCard(band)
@@ -55,21 +59,6 @@ struct SettingsView: View {
                             }
                         }
                         .padding(14)
-
-                        Button {
-                            editingBandId = garage.settings.speedDriveConfig.bands.first(where: { $0.id == selectedBandId })?.id
-                                ?? garage.settings.speedDriveConfig.bands.first?.id
-                        } label: {
-                            HStack {
-                                Text("Edit selected band")
-                                Spacer()
-                                Text("\(selectedBandName) ›")
-                                    .foregroundStyle(Color.white.opacity(0.55))
-                            }
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(14)
-                        }
-                        .buttonStyle(.plain)
                     }
                     .background(cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -116,41 +105,46 @@ struct SettingsView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
 
-                    sectionLabel("Help")
-                    VStack(spacing: 0) {
-                        NavigationLink(LegalCopy.howToTitle) {
-                            LegalDocumentView(title: LegalCopy.howToTitle, bodyText: LegalCopy.howToBody)
+                    VStack(spacing: 10) {
+                        Text("Help")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                        VStack(spacing: 0) {
+                            helpLink(LegalCopy.howToTitle) {
+                                LegalDocumentView(title: LegalCopy.howToTitle, bodyText: LegalCopy.howToBody)
+                            }
+                            helpLink(LegalCopy.privacyTitle) {
+                                LegalDocumentView(title: LegalCopy.privacyTitle, bodyText: LegalCopy.privacyBody)
+                            }
+                            helpLink(LegalCopy.termsTitle) {
+                                LegalDocumentView(title: LegalCopy.termsTitle, bodyText: LegalCopy.termsBody)
+                            }
+                            helpLink(LegalCopy.updatesTitle) {
+                                LegalDocumentView(title: LegalCopy.updatesTitle, bodyText: LegalCopy.updatesBody)
+                            }
+                            helpLink("Feedback") {
+                                FeedbackView(message: $feedback)
+                            }
+                            Link("Website", destination: LegalCopy.siteURL)
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                            Link("Email support", destination: LegalCopy.supportMailto)
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
                         }
-                        .padding(14)
-                        NavigationLink(LegalCopy.privacyTitle) {
-                            LegalDocumentView(title: LegalCopy.privacyTitle, bodyText: LegalCopy.privacyBody)
-                        }
-                        .padding(14)
-                        NavigationLink(LegalCopy.termsTitle) {
-                            LegalDocumentView(title: LegalCopy.termsTitle, bodyText: LegalCopy.termsBody)
-                        }
-                        .padding(14)
-                        NavigationLink(LegalCopy.updatesTitle) {
-                            LegalDocumentView(title: LegalCopy.updatesTitle, bodyText: LegalCopy.updatesBody)
-                        }
-                        .padding(14)
-                        NavigationLink("Feedback") {
-                            FeedbackView(message: $feedback)
-                        }
-                        .padding(14)
-                        Link("Website", destination: LegalCopy.siteURL)
-                            .padding(14)
-                        Link("Email support", destination: LegalCopy.supportMailto)
-                            .padding(14)
+                        .foregroundStyle(.white)
+                        .background(cardBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        Text("\(LegalCopy.legalName)\n\(LegalCopy.version) (\(LegalCopy.build))")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(Color.white.opacity(0.45))
                     }
-                    .foregroundStyle(.white)
-                    .background(cardBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-                    Text("\(LegalCopy.legalName) · \(LegalCopy.version) (\(LegalCopy.build))")
-                        .font(.footnote)
-                        .foregroundStyle(Color.white.opacity(0.45))
-                        .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
                 .padding(16)
             }
@@ -167,10 +161,6 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(.dark)
-    }
-
-    private var selectedBandName: String {
-        garage.settings.speedDriveConfig.bands.first(where: { $0.id == selectedBandId })?.name ?? "City"
     }
 
     private var cardBackground: some View {
@@ -202,6 +192,15 @@ struct SettingsView: View {
         .padding(14)
     }
 
+    private func helpLink<Destination: View>(_ title: String, @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+        }
+    }
+
     private func valueRow(_ title: String, _ value: String) -> some View {
         HStack {
             Text(title)
@@ -231,20 +230,22 @@ struct SettingsView: View {
             .font(.system(size: 12))
             .foregroundStyle(Color.white.opacity(0.7))
             HStack {
-                Text("Mode \(band.modeLabel)")
+                Text(band.playbackLabel(config: garage.settings.speedDriveConfig))
                 Spacer()
-                Text(band.queue.isEmpty ? "Queue Off" : "Path \(band.pathSpeed)")
+                Text("Path \(band.pathSpeed)")
             }
             .font(.system(size: 12))
             .foregroundStyle(Color.white.opacity(0.7))
             if !band.queue.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(Array(band.queue.enumerated()), id: \.element.id) { index, step in
-                        Text("\(index + 1) \(step.title)")
-                            .font(.system(size: 10, weight: .semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(index == 0 ? shinnoRed.opacity(0.35) : Color.white.opacity(0.08), in: Capsule())
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(band.queue.enumerated()), id: \.element.id) { index, step in
+                            Text("\(index + 1) \(step.title) · \(step.seconds)s")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(index == 0 ? shinnoRed.opacity(0.35) : Color.white.opacity(0.08), in: Capsule())
+                        }
                     }
                 }
             }
@@ -253,25 +254,21 @@ struct SettingsView: View {
         .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(band.id == selectedBandId ? shinnoRed.opacity(0.55) : Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
         )
     }
 }
 
 private struct FlowLeverRow: View {
-    @Binding var levers: [SpeedLever]
+    @Binding var config: SpeedDriveConfig
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], alignment: .leading, spacing: 6) {
                 ForEach(SpeedLever.allCases) { lever in
-                    let on = levers.contains(lever)
+                    let on = config.levers.contains(lever)
                     Button {
-                        if on {
-                            levers.removeAll { $0 == lever }
-                        } else {
-                            levers.append(lever)
-                        }
+                        config.setLever(lever, on: !on)
                     } label: {
                         Text(lever.title)
                             .font(.system(size: 11, weight: .semibold))
@@ -307,7 +304,7 @@ struct SpeedBandEditor: View {
                     Text("\(band.name) band")
                         .font(.system(size: 22, weight: .bold))
                 }
-                Text("When phone speed hits this band, apply color and brightness, then run the animation queue in loop until speed changes.")
+                Text(band.playbackLabel(config: garage.settings.speedDriveConfig) + ". Speed Drive applies only the levers that are on. A queue loops after the second step.")
                     .font(.system(size: 13))
                     .foregroundStyle(Color.white.opacity(0.55))
 
@@ -375,75 +372,111 @@ struct SpeedBandEditor: View {
                 }
 
                 editorCard("Speed range") {
-                    Stepper("From \(Int(band.minMph)) mph", value: Binding(
-                        get: { band.minMph },
-                        set: { value in update { $0.minMph = max(0, value) } }
-                    ), in: 0.0...120.0, step: 1)
-                    .font(.system(size: 14, weight: .semibold))
+                    if bandIndex == 0 {
+                        Text("Starts at 0 mph.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                    } else {
+                        Stepper("From \(Int(band.minMph)) mph", value: Binding(
+                            get: { band.minMph },
+                            set: { setBandStart($0) }
+                        ), in: 1.0...120.0, step: 1)
+                        .font(.system(size: 14, weight: .semibold))
+                    }
                     if band.maxMph != nil {
                         Stepper("Until \(Int(band.maxMph ?? 0)) mph", value: Binding(
                             get: { band.maxMph ?? band.minMph + 1 },
-                            set: { value in update { $0.maxMph = max($0.minMph + 1, value) } }
+                            set: { setBandEnd($0) }
                         ), in: 1.0...160.0, step: 1)
                         .font(.system(size: 14, weight: .semibold))
+                        Text("Moving this edge moves the next band with it.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.white.opacity(0.45))
                     } else {
-                        Text("This band stays active above \(Int(band.minMph)) mph.")
+                        Text("This band stays active at \(Int(band.minMph)) mph and above.")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.white.opacity(0.55))
                     }
                 }
 
                 editorCard("Animation queue") {
-                    if band.queue.isEmpty {
-                        Text("Solid color only")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                    Text(queueHint)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                    HStack(spacing: 8) {
+                        choice("Solid", selected: band.queue.isEmpty) {
+                            update { $0.queue = [] }
+                        }
+                        choice("Hold one", selected: band.queue.count == 1) {
+                            if band.queue.isEmpty {
+                                pickingEffect = true
+                            } else if band.queue.count > 1 {
+                                update { $0.queue = Array($0.queue.prefix(1)) }
+                            }
+                        }
+                        choice("Loop", selected: band.queue.count > 1) {
+                            if band.queue.count < 2 { pickingEffect = true }
+                        }
                     }
                     ForEach(Array(band.queue.enumerated()), id: \.element.id) { index, step in
-                        HStack {
-                            Text("\(index + 1)")
-                                .font(.system(size: 12, weight: .bold))
-                                .frame(width: 22, height: 22)
-                                .background(Color.white.opacity(0.08), in: Circle())
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(step.title)
-                                    .font(.system(size: 14, weight: .semibold))
-                                Text(step.pathId == nil ? "Mode · \(step.seconds)s" : "Path · \(step.seconds)s")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.white.opacity(0.5))
-                            }
-                            Spacer()
-                            Stepper("", value: Binding(
-                                get: { step.seconds },
-                                set: { value in
-                                    update { band in
-                                        guard let stepIndex = band.queue.firstIndex(where: { $0.id == step.id }) else { return }
-                                        band.queue[stepIndex].seconds = min(60, max(3, value))
-                                    }
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                Text("\(index + 1)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .frame(width: 22, height: 22)
+                                    .background(Color.white.opacity(0.08), in: Circle())
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(step.title)
+                                        .font(.system(size: 14, weight: .semibold))
+                                    Text(step.pathId == nil ? "Animation" : "Path")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Color.white.opacity(0.5))
                                 }
-                            ), in: 3...60)
-                            .labelsHidden()
-                            .frame(width: 94)
-                            Button("Up") { moveStep(step.id, by: -1) }
-                                .disabled(index == 0)
-                            Button("Down") { moveStep(step.id, by: 1) }
-                                .disabled(index == band.queue.count - 1)
-                            Button("Remove") {
-                                update { $0.queue.removeAll { $0.id == step.id } }
+                                Spacer()
+                                Text("\(step.seconds)s")
+                                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(Color.white.opacity(0.7))
+                                Stepper("", value: Binding(
+                                    get: { step.seconds },
+                                    set: { value in
+                                        update { band in
+                                            guard let stepIndex = band.queue.firstIndex(where: { $0.id == step.id }) else { return }
+                                            band.queue[stepIndex].seconds = min(60, max(3, value))
+                                        }
+                                    }
+                                ), in: 3...60)
+                                .labelsHidden()
+                            }
+                            HStack(spacing: 8) {
+                                Button("Up") { moveStep(step.id, by: -1) }
+                                    .disabled(index == 0)
+                                Button("Down") { moveStep(step.id, by: 1) }
+                                    .disabled(index == band.queue.count - 1)
+                                Spacer()
+                                Button("Remove") {
+                                    update { $0.queue.removeAll { $0.id == step.id } }
+                                }
                             }
                             .font(.system(size: 12, weight: .semibold))
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.white.opacity(0.8))
                         }
-                        .padding(10)
+                        .padding(12)
                         .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     HStack(spacing: 8) {
                         Button("Add animation") { pickingEffect = true }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.08), in: Capsule())
                         Button("Add path") { pickingPath = true }
                             .disabled(!garage.settings.car.supportsZonePaths)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.08), in: Capsule())
                     }
                     .font(.system(size: 13, weight: .semibold))
                     .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
                 }
 
                 editorCard("On speed change") {
@@ -522,9 +555,55 @@ struct SpeedBandEditor: View {
             ?? SpeedDriveConfig.standard.bands[0]
     }
 
+    private var bandIndex: Int {
+        garage.settings.speedDriveConfig.bands.firstIndex { $0.id == bandId } ?? 0
+    }
+
+    private var queueHint: String {
+        if !garage.settings.speedDriveConfig.playsAnimations {
+            return "Animations is off, so this band stays on its solid color."
+        }
+        if band.queue.isEmpty {
+            return "No steps. This band holds a solid color."
+        }
+        if band.queue.count == 1 {
+            return "One step holds for as long as this band is active. Add a second step to loop."
+        }
+        if garage.settings.speedDriveConfig.loopsQueues {
+            let total = band.queue.reduce(0) { $0 + $1.seconds }
+            return "Loops \(band.queue.count) steps, \(total)s per cycle, until the speed band changes."
+        }
+        return "Queues is off, so this band holds the first step."
+    }
+
     private func update(_ body: (inout SpeedBand) -> Void) {
         guard let index = garage.settings.speedDriveConfig.bands.firstIndex(where: { $0.id == bandId }) else { return }
         body(&garage.settings.speedDriveConfig.bands[index])
+    }
+
+    private func setBandStart(_ value: Double) {
+        let index = bandIndex
+        guard index > 0 else { return }
+        var config = garage.settings.speedDriveConfig
+        let floor = config.bands[index - 1].minMph + 1
+        let ceiling = (config.bands[index].maxMph ?? 160) - 1
+        let edge = min(max(value, floor), max(floor, ceiling))
+        config.bands[index - 1].maxMph = edge
+        config.bands[index].minMph = edge
+        garage.settings.speedDriveConfig = config
+    }
+
+    private func setBandEnd(_ value: Double) {
+        let index = bandIndex
+        var config = garage.settings.speedDriveConfig
+        guard index < config.bands.count - 1 else { return }
+        let floor = config.bands[index].minMph + 1
+        let nextMax = config.bands[index + 1].maxMph ?? (config.bands[index + 1].minMph + 80)
+        let ceiling = max(floor, nextMax - 1)
+        let edge = min(max(value, floor), ceiling)
+        config.bands[index].maxMph = edge
+        config.bands[index + 1].minMph = edge
+        garage.settings.speedDriveConfig = config
     }
 
     private func moveStep(_ id: String, by offset: Int) {

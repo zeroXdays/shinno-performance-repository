@@ -165,16 +165,21 @@ enum ElkProtocol {
     }
 
     /// Known DMX names → G37 only. Known ELK/MELK names → Q50 only.
-    /// Unidentified names → both, so the user can place them.
+    /// Unidentified names are not controllable until the advertisement names a known kit.
     static func allowed(for car: CarKind, name: String?) -> Bool {
-        let dmx = isLeddmxName(name)
-        let elk = isElkFamilyName(name)
-        if !dmx && !elk { return true }
+        controllable(for: car, name: name)
+    }
+
+    /// Scan and pairing only offer kits this app can actually drive.
+    static func controllable(for car: CarKind, name: String?) -> Bool {
+        let resolved = normalizeName(name)
+        guard !resolved.isEmpty, looksLikeController(resolved) else { return false }
         switch car {
         case .g37:
-            return dmx
+            // G37 emblems advertise as LED-DMX or ELK-BLEDDM.
+            return isDmxFamily(resolved)
         case .q50, .q60, .q70:
-            return elk
+            return isElkFamilyName(resolved) && !isDmxFamily(resolved)
         }
     }
 

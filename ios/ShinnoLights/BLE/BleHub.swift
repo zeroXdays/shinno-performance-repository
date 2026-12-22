@@ -47,6 +47,8 @@ final class BleHub: NSObject, ObservableObject {
     @Published var status = "Waiting for Bluetooth"
     /// Local names from advertisements — `peripheral.name` is often nil until connect.
     @Published var advertisedNames: [UUID: String] = [:]
+    /// Updated on every advertisement, but not published, so Scan can stay live without redrawing on each packet.
+    private var lastSeen: [UUID: Date] = [:]
 
     private var central: CBCentralManager!
     private var writeChars: [UUID: CBCharacteristic] = [:]
@@ -123,14 +125,18 @@ final class BleHub: NSObject, ObservableObject {
     private func applyAuthorization() {
         switch CBCentralManager.authorization {
         case .denied, .restricted:
-            bluetoothState = .unauthorized
-            scanning = false
-            bluetoothReady = false
-            status = BluetoothState.unauthorized.detail
+            if bluetoothState != .unauthorized { bluetoothState = .unauthorized }
+            if scanning { scanning = false }
+            if bluetoothReady { bluetoothReady = false }
+            if status != BluetoothState.unauthorized.detail {
+                status = BluetoothState.unauthorized.detail
+            }
         case .notDetermined:
-            bluetoothState = .waiting
-            bluetoothReady = false
-            status = "Allow Bluetooth when iOS asks"
+            if bluetoothState != .waiting { bluetoothState = .waiting }
+            if bluetoothReady { bluetoothReady = false }
+            if status != "Allow Bluetooth when iOS asks" {
+                status = "Allow Bluetooth when iOS asks"
+            }
         case .allowedAlways:
             break
         @unknown default:
@@ -152,8 +158,6 @@ final class BleHub: NSObject, ObservableObject {
         guard CBCentralManager.authorization != .denied,
               CBCentralManager.authorization != .restricted
         else {
-            bluetoothState = .unauthorized
-            status = BluetoothState.unauthorized.detail
             return
         }
         if CBCentralManager.authorization == .notDetermined {
@@ -161,33 +165,47 @@ final class BleHub: NSObject, ObservableObject {
             return
         }
         guard central.state == .poweredOn else {
-            status = bluetoothState.detail
+            if status != bluetoothState.detail { status = bluetoothState.detail }
             return
         }
-        scanning = true
-        if central.isScanning {
-            central.stopScan()
+        if !scanning { scanning = true }
+        // Keep an in-flight scan running. Restarting it drops advertisements and makes Scan hitch.
+        if !central.isScanning {
+            // Allow duplicates — first ads are often nameless; LED-DMX / BLEDDM
+            // usually only put the local name on a later advertisement.
+            central.scanForPeripherals(
+                withServices: nil,
+                options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+            )
         }
-        // Allow duplicates — first ads are often nameless; LED-DMX / BLEDDM
-        // usually only put the local name on a later advertisement.
-        central.scanForPeripherals(
-            withServices: nil,
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
-        )
+        refreshStatus()
+    }
+
+    /// Drop kits that have gone quiet so Scan keeps showing what is actually nearby.
+    func pruneStaleDiscoveries(olderThan interval: TimeInterval = 8) {
+        let cutoff = Date().addingTimeInterval(-interval)
+        let stale = discovered.compactMap { peripheral -> UUID? in
+            guard let seen = lastSeen[peripheral.identifier], seen < cutoff else { return nil }
+            return peripheral.identifier
+        }
+        guard !stale.isEmpty else { return }
+        for id in stale {
+            lastSeen[id] = nil
+        }
+        discovered.removeAll { stale.contains($0.identifier) }
         refreshStatus()
     }
 
     func refreshStatus() {
-        guard bluetoothState == .poweredOn else {
-            status = bluetoothState.detail
-            return
-        }
-        let n = discovered.count
-        if n == 0 {
-            status = "Scanning for nearby lighting kits…"
+        let next: String
+        if bluetoothState != .poweredOn {
+            next = bluetoothState.detail
+        } else if discovered.isEmpty {
+            next = "Scanning for nearby lighting kits…"
         } else {
-            status = "Found \(n) nearby · keep kits powered"
+            next = "Found \(discovered.count) nearby · keep kits powered"
         }
+        if status != next { status = next }
     }
 
     func remember(_ ids: [UUID]) {
@@ -260,6 +278,7 @@ final class BleHub: NSObject, ObservableObject {
         writeWatchdogs[id]?.cancel()
         writeWatchdogs[id] = nil
         advertisedNames[id] = nil
+        lastSeen[id] = nil
         discovered.removeAll { $0.identifier == id }
     }
 
@@ -517,17 +536,16 @@ extension BleHub: CBCentralManagerDelegate {
         peripherals[peripheral.identifier] = peripheral
         peripheral.delegate = self
 
+        lastSeen[peripheral.identifier] = Date()
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let name = localName ?? peripheral.name
-        if let name, !name.isEmpty {
+        if let name, !name.isEmpty, advertisedNames[peripheral.identifier] != name {
             advertisedNames[peripheral.identifier] = name
         }
         let resolved = advertisedNames[peripheral.identifier] ?? name
+        // Nameless or generic LED hits stay hidden until the advertisement names a kit we can drive.
         let matchesName = ElkProtocol.looksLikeController(resolved)
-        let matchesService = ElkProtocol.advertisesLedService(advertisementData)
-        // Keep weak LED/DMX hits too — G37 emblems sometimes advertise oddly.
-        let weakHit = ElkProtocol.looksLikeLedKit(resolved)
-        guard matchesName || matchesService || weakHit else {
+        guard matchesName else {
             if shouldReconnect.contains(peripheral.identifier) {
                 connectIfNeeded(peripheral)
             }

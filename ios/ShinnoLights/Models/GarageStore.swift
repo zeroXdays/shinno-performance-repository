@@ -134,6 +134,16 @@ struct SpeedBand: Codable, Equatable, Identifiable {
         if let only = queue.first { return only.title }
         return "Solid"
     }
+
+    func playbackLabel(config: SpeedDriveConfig) -> String {
+        if queue.isEmpty || !config.playsAnimations {
+            return "Solid color"
+        }
+        if config.loopsQueues, queue.count > 1 {
+            return "Loop \(queue.count) steps"
+        }
+        return "Hold \(queue[0].title)"
+    }
 }
 
 struct SpeedDriveConfig: Codable, Equatable {
@@ -142,6 +152,43 @@ struct SpeedDriveConfig: Codable, Equatable {
     var finishStepFirst: Bool
 
     func allows(_ lever: SpeedLever) -> Bool { levers.contains(lever) }
+
+    /// Animations is the parent switch. Queues only loops when Animations is also on.
+    var playsAnimations: Bool { allows(.animations) }
+    var loopsQueues: Bool { allows(.animations) && allows(.queues) }
+
+    mutating func setLever(_ lever: SpeedLever, on: Bool) {
+        if on {
+            if !levers.contains(lever) { levers.append(lever) }
+            if lever == .queues, !levers.contains(.animations) {
+                levers.append(.animations)
+            }
+        } else {
+            levers.removeAll { $0 == lever }
+            if lever == .animations {
+                levers.removeAll { $0 == .queues }
+            }
+        }
+    }
+
+    /// Keep neighboring bands sharing one edge so a speed always lands in exactly one band.
+    mutating func normalizeBandRanges() {
+        guard !bands.isEmpty else { return }
+        bands[0].minMph = 0
+        for index in bands.indices {
+            bands[index].minMph = max(0, bands[index].minMph)
+            if index > 0 {
+                bands[index].minMph = bands[index - 1].maxMph ?? bands[index].minMph
+            }
+            if index == bands.count - 1 {
+                bands[index].maxMph = nil
+            } else {
+                let floor = bands[index].minMph + 1
+                let ceiling = bands[index].maxMph ?? floor
+                bands[index].maxMph = max(floor, ceiling)
+            }
+        }
+    }
 
     static let standard = SpeedDriveConfig(
         levers: [.brightness, .color, .animations, .queues],
@@ -194,6 +241,17 @@ struct SpeedDriveConfig: Codable, Equatable {
         bands.first { band in
             mph >= band.minMph && (band.maxMph == nil || mph < band.maxMph!)
         } ?? bands.last ?? SpeedDriveConfig.standard.bands[0]
+    }
+
+    /// Stay in the current band until speed is clearly past its edge, so GPS jitter does not flap the lights.
+    func band(forMph mph: Double, holding currentId: String, slack: Double = 1.5) -> SpeedBand {
+        let next = band(forMph: mph)
+        guard let current = bands.first(where: { $0.id == currentId }), next.id != current.id else {
+            return next
+        }
+        let above = current.maxMph.map { mph >= $0 + slack } ?? false
+        let below = mph < current.minMph - slack
+        return (above || below) ? next : current
     }
 }
 
@@ -384,8 +442,8 @@ final class GarageStore: ObservableObject {
 
     func pair(_ peripheral: CBPeripheral) async {
         let name = hub.displayName(for: peripheral.identifier)
-        guard ElkProtocol.allowed(for: settings.car, name: name) else {
-            // Known kit for the other car — stay quiet and skip; Scan already hides it.
+        guard ElkProtocol.controllable(for: settings.car, name: name) else {
+            lastError = "That device is not a Shinno kit this car can control."
             return
         }
         if controllers.contains(where: { $0.id == peripheral.identifier }) {
@@ -610,10 +668,12 @@ final class GarageStore: ObservableObject {
             pathSpeed = band.pathSpeed
         }
         let step = band.queue.indices.contains(stepIndex) ? band.queue[stepIndex] : band.queue.first
-        if config.allows(.queues), band.queue.count > 1 {
+        // Empty queue: solid color. One step, or Queues off: hold the first animation.
+        // Two or more steps with Queues and Animations on: play the current step; the monitor advances it.
+        if config.loopsQueues, band.queue.count > 1 {
             applySpeedStep(step)
-        } else if config.allows(.animations) {
-            applySpeedStep(step ?? band.queue.first)
+        } else if config.playsAnimations, let step = band.queue.first {
+            applySpeedStep(step)
         }
     }
 
@@ -971,6 +1031,7 @@ final class GarageStore: ObservableObject {
         if !settings.car.enabled {
             settings.car = .q50
         }
+        settings.speedDriveConfig.normalizeBandRanges()
     }
 }
 

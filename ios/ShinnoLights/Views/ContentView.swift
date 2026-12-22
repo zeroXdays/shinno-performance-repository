@@ -799,7 +799,7 @@ struct ScanScreen: View {
         garage.hub.discovered
             .filter { peripheral in
                 let name = garage.hub.displayName(for: peripheral.identifier)
-                guard ElkProtocol.allowed(for: garage.settings.car, name: name) else { return false }
+                guard ElkProtocol.controllable(for: garage.settings.car, name: name) else { return false }
                 return !garage.controllers.contains { $0.id == peripheral.identifier }
             }
             .map { CBPeripheralLite(id: $0.identifier, name: garage.hub.displayName(for: $0.identifier)) }
@@ -823,10 +823,17 @@ struct ScanScreen: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 16)
 
-                Text("Bluetooth must be on. Nearby Shinno kits will appear below. New kits start as both sides.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.white.opacity(0.55))
-                    .padding(.horizontal, 16)
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(garage.hub.scanning ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.3))
+                        .frame(width: 7, height: 7)
+                    Text(garage.hub.scanning
+                         ? "Scanning nearby. Only kits this car can control are listed."
+                         : "Bluetooth must be on. Nearby Shinno kits will appear below.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+                .padding(.horizontal, 16)
 
                 VStack(spacing: 0) {
                     if unpaired.isEmpty {
@@ -889,6 +896,16 @@ struct ScanScreen: View {
         .onAppear {
             garage.hub.requestBluetoothAccess()
             garage.hub.startScan()
+        }
+        .task {
+            while !Task.isCancelled {
+                // startScan leaves a live scan alone and only resumes one that iOS stopped.
+                if garage.hub.bluetoothState == .poweredOn {
+                    garage.hub.startScan()
+                }
+                garage.hub.pruneStaleDiscoveries()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
         }
     }
 }
@@ -1165,6 +1182,7 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
     private var queueIndex = 0
     private var queueTask: Task<Void, Never>?
     private var lastMph: Double = 0
+    private var recentMph: [Double] = []
 
     override init() {
         super.init()
@@ -1190,8 +1208,9 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
                 statusLine = "Speed Drive · waiting for speed"
             } else {
                 // Band edits should reach the lights without waiting for the next speed sample.
-                let band = garage.settings.speedDriveConfig.band(forMph: lastMph)
+                let band = garage.settings.speedDriveConfig.band(forMph: lastMph, holding: lastBand)
                 lastBand = band.id
+                queueIndex = min(queueIndex, max(band.queue.count - 1, 0))
                 startBand(band)
             }
         } else {
@@ -1202,6 +1221,7 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
             mphLabel = "— mph"
             lastBand = ""
             manualHold = false
+            recentMph = []
         }
     }
 
@@ -1215,19 +1235,23 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
 
     private func apply(mph: Double) {
         guard let garage, garage.settings.speedDrive else { return }
-        lastMph = mph
-        let band = garage.settings.speedDriveConfig.band(forMph: mph)
-        mphLabel = "\(Int(mph.rounded())) mph"
-        let stepTitle = band.queue.first?.title
-        if let stepTitle, band.queue.count > 1 {
-            statusLine = "Speed Drive · \(band.name) · \(stepTitle)"
-        } else if let stepTitle {
-            statusLine = "Speed Drive · \(band.name) · \(stepTitle)"
-        } else {
-            statusLine = "Speed Drive · \(band.name) · \(band.colorName)"
+        recentMph.append(mph)
+        if recentMph.count > 3 { recentMph.removeFirst() }
+        let smoothed = recentMph.reduce(0, +) / Double(recentMph.count)
+        lastMph = smoothed
+        let nextMph = "\(Int(smoothed.rounded())) mph"
+        if mphLabel != nextMph { mphLabel = nextMph }
+
+        let config = garage.settings.speedDriveConfig
+        let band = config.band(forMph: smoothed, holding: lastBand)
+        if manualHold, band.id == lastBand || lastBand.isEmpty {
+            if statusLine != "Speed Drive · manual" { statusLine = "Speed Drive · manual" }
+            return
         }
+        let nextStatus = Self.status(for: band, stepIndex: queueIndex, config: config)
+        if statusLine != nextStatus { statusLine = nextStatus }
         if band.id != lastBand {
-            if garage.settings.speedDriveConfig.finishStepFirst, !lastBand.isEmpty, queueTask != nil {
+            if config.finishStepFirst, !lastBand.isEmpty, queueTask != nil {
                 return
             }
             lastBand = band.id
@@ -1237,18 +1261,33 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
         }
     }
 
+    private static func status(for band: SpeedBand, stepIndex: Int, config: SpeedDriveConfig) -> String {
+        if config.loopsQueues, band.queue.count > 1 {
+            let step = band.queue[stepIndex % band.queue.count]
+            return "Speed Drive · \(band.name) · \(step.title)"
+        }
+        if config.playsAnimations, let step = band.queue.first {
+            return "Speed Drive · \(band.name) · \(step.title)"
+        }
+        if config.allows(.color) {
+            return "Speed Drive · \(band.name) · \(band.colorName)"
+        }
+        return "Speed Drive · \(band.name)"
+    }
+
     private func startBand(_ band: SpeedBand) {
         guard let garage, !manualHold else { return }
         garage.applySpeedBand(band, stepIndex: queueIndex)
         queueTask?.cancel()
         queueTask = nil
-        let looping = garage.settings.speedDriveConfig.allows(.queues) && band.queue.count > 1
-        guard looping else { return }
+        let looping = garage.settings.speedDriveConfig.loopsQueues && band.queue.count > 1
+        guard looping, band.queue.indices.contains(queueIndex) else { return }
         let seconds = max(3, band.queue[queueIndex].seconds)
         queueTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
             guard let self, !Task.isCancelled, let garage = self.garage, !self.manualHold else { return }
-            let live = garage.settings.speedDriveConfig.band(forMph: self.lastMph)
+            let config = garage.settings.speedDriveConfig
+            let live = config.band(forMph: self.lastMph, holding: self.lastBand)
             if live.id != self.lastBand {
                 self.lastBand = live.id
                 self.manualHold = false
@@ -1256,9 +1295,9 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
                 self.startBand(live)
                 return
             }
-            guard !live.queue.isEmpty else { return }
+            guard config.loopsQueues, live.queue.count > 1 else { return }
             self.queueIndex = (self.queueIndex + 1) % live.queue.count
-            self.statusLine = "Speed Drive · \(live.name) · \(live.queue[self.queueIndex].title)"
+            self.statusLine = Self.status(for: live, stepIndex: self.queueIndex, config: config)
             self.startBand(live)
         }
     }

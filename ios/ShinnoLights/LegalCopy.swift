@@ -18,7 +18,7 @@ enum LegalCopy {
     5. Color sets a solid RGB for all lights or one zone. Drag the hex wheel, tap a swatch, or type a hex value. Modes run the lighting animations. Speed 0 is slow, 100 is fast.
     6. On Q50, mirrors and bumper can stay on both sides with one kit, or split Left and Right after a second kit is added. The emblem stays Center.
     7. Switch cars in Garage. Each car keeps its own saved kits.
-    8. Speed Drive is off until you turn it on in Settings. It reads phone speed and can change brightness, color, and animations by speed band. Touching Color or Modes takes over until the speed band changes.
+    8. Speed Drive is off until you turn it on in Settings. It reads phone speed and changes only the levers you allow. An empty queue stays a solid color, one animation holds, and a queue loops only when it has more than one step. Touching Color or Modes takes over until the speed band changes.
     9. Remove a device anytime from Devices.
 
     This iPhone app talks to the hardware over Bluetooth. Lights must be used in a way that is legal and safe for driving.
