@@ -792,12 +792,12 @@ struct ModesScreen: View {
                             Circle()
                                 .fill(swatch.rgb.color)
                                 .frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(garage.pathColor == swatch.rgb ? Color.white : Color.clear, lineWidth: 2))
+                                .overlay(Circle().stroke(garage.pathDisplayColor == swatch.rgb ? Color.white : Color.clear, lineWidth: 2))
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                HexColorField(color: garage.pathColor) { rgb in
+                HexColorField(color: garage.pathDisplayColor) { rgb in
                     noteManualLightChange()
                     garage.setPathColor(rgb)
                 }

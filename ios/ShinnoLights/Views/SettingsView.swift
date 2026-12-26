@@ -310,25 +310,35 @@ private struct FlowLeverRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 4)], alignment: .leading, spacing: 4) {
-                ForEach(SpeedLever.allCases) { lever in
-                    let on = config.levers.contains(lever)
-                    Button {
-                        var next = config
-                        next.setLever(lever, on: !on)
-                        config = next
-                    } label: {
-                        Text(lever.title)
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
-                            .background(on ? shinnoRed.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    leverChip(.brightness)
+                    leverChip(.color)
+                    leverChip(.animations)
+                }
+                HStack(spacing: 6) {
+                    leverChip(.queues)
+                    leverChip(.pathSpeed)
                 }
             }
         }
+    }
+
+    private func leverChip(_ lever: SpeedLever) -> some View {
+        let on = config.levers.contains(lever)
+        return Button {
+            var next = config
+            next.setLever(lever, on: !on)
+            config = next
+        } label: {
+            Text(lever.title)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
+                .background(on ? shinnoRed.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

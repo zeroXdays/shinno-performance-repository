@@ -521,7 +521,8 @@ final class GarageStore: ObservableObject {
     @Published var settings = AppSettings()
     @Published var activePathId: String?
     @Published var activePathZones: [ZoneKind] = []
-    @Published var pathColor = RGB(r: 196, g: 18, b: 32)
+    /// Nil keeps the path on the colors already set on the kits.
+    @Published var pathColorOverride: RGB?
     /// Modes stacked onto the running path. Empty means the path uses a solid color.
     @Published var pathEffectIds: [Int] = []
     private var pathEffectIndex = 0
@@ -1144,10 +1145,16 @@ final class GarageStore: ObservableObject {
     }
 
     func setPathColor(_ rgb: RGB) {
-        pathColor = rgb
+        pathColorOverride = rgb
         if let live = livePath() {
             applyPathStep(live)
         }
+    }
+
+    var pathDisplayColor: RGB {
+        pathColorOverride
+            ?? controllers.first?.color
+            ?? RGB(r: 196, g: 18, b: 32)
     }
 
     func stackPathEffect(_ id: Int) {
@@ -1207,7 +1214,6 @@ final class GarageStore: ObservableObject {
         activePathZones = hot
         let usesSides = !path.sideSteps.isEmpty
         let sideHot = usesSides ? path.sideSteps[pathStepIndex % path.sideSteps.count] : []
-        let color = pathColor
         let effectId = pathEffectIds.isEmpty ? nil : pathEffectIds[pathEffectIndex % pathEffectIds.count]
         for index in controllers.indices {
             let id = controllers[index].id
@@ -1223,6 +1229,7 @@ final class GarageStore: ObservableObject {
                 }
                 return hot.contains(controllers[index].zone)
             }()
+            let color = pathColorOverride ?? controllers[index].color
             controllers[index].color = color
             let brightness = controllers[index].brightness
             let speed = controllers[index].effectSpeed
@@ -1241,16 +1248,17 @@ final class GarageStore: ObservableObject {
                         frames.append(ElkProtocol.speed(model, percent: speed))
                         return frames
                     }
-                    controllers[index].effectId = nil
                     return solidColorFrames(model: model, rgb: color, brightness: brightness)
                 }
             } else if path.restOff {
                 controllers[index].power = false
+                controllers[index].effectId = nil
                 writeFrames(to: peripheral, advertisedName: name) { model in
                     [ElkProtocol.power(model, on: false)]
                 }
             } else {
                 controllers[index].power = true
+                controllers[index].effectId = nil
                 writeFrames(to: peripheral, advertisedName: name) { model in
                     solidColorFrames(
                         model: model,
