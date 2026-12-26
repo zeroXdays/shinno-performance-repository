@@ -436,7 +436,18 @@ final class GarageStore: ObservableObject {
     @Published var settings = AppSettings()
     @Published var activePathId: String?
     @Published var activePathZones: [ZoneKind] = []
-    @Published var pathSpeed: Int = 55
+    @Published var pathSpeed: Int = 55 {
+        didSet {
+            let clamped = min(100, max(0, pathSpeed))
+            if pathSpeed != clamped {
+                pathSpeed = clamped
+                return
+            }
+            if activePathId != nil, oldValue != pathSpeed {
+                scheduleNextPathStep()
+            }
+        }
+    }
 
     let hub = BleHub()
     private var pathTimer: Timer?
@@ -732,6 +743,25 @@ final class GarageStore: ObservableObject {
         hasSplitSides(.mirrors) || hasSplitSides(.bumper)
     }
 
+    func canRunPath(_ path: ZonePath) -> Bool {
+        ZonePaths.adapted(path, controllers: controllers) != nil
+    }
+
+    func pathAvailabilityNote(_ path: ZonePath) -> String? {
+        guard let adapted = ZonePaths.adapted(path, controllers: controllers) else {
+            return controllers.isEmpty ? "Add kits on Scan" : "No paired kit for this path"
+        }
+        if path.requiresSplitSides, adapted.sideSteps.isEmpty {
+            return "Runs on the kits you have"
+        }
+        let wanted = Set(path.steps.flatMap { $0 })
+        let have = Set(controllers.map(\.zone))
+        if !wanted.isSubset(of: have) {
+            return "Skips kits that are not added"
+        }
+        return nil
+    }
+
     func effect(named name: String) -> LedEffect? {
         let catalog = EffectsCatalog.effects(for: settings.car)
         if let exact = catalog.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
@@ -753,7 +783,6 @@ final class GarageStore: ObservableObject {
     func applySpeedStep(_ step: SpeedQueueStep?) {
         guard let step else { return }
         if let pathId = step.pathId {
-            if pathId == "crossfire", !crossfireReady { return }
             startPath(pathId)
             return
         }
@@ -980,19 +1009,13 @@ final class GarageStore: ObservableObject {
 
     func startPath(_ id: String) {
         guard settings.car.supportsZonePaths else { return }
-        guard let path = ZonePaths.named(id, for: settings.car) else { return }
+        guard let named = ZonePaths.named(id, for: settings.car) else { return }
         guard !controllers.isEmpty else {
             lastError = "Add devices on Scan before running a zone path."
             return
         }
-        if path.requiresSplitSides, !crossfireReady {
-            lastError = "Crossfire needs a Left and Right kit on the same zone."
-            return
-        }
-        let covered = Set(path.steps.flatMap { $0 })
-        guard controllers.contains(where: { covered.contains($0.zone) }) else {
-            let labels = settings.car.kitZones.map(\.title).joined(separator: ", ")
-            lastError = "Assign \(labels) on Devices so this path has somewhere to go."
+        guard let path = ZonePaths.adapted(named, controllers: controllers) else {
+            lastError = "This path needs at least one paired kit it can reach."
             return
         }
         stopPath()
@@ -1003,13 +1026,23 @@ final class GarageStore: ObservableObject {
         scheduleNextPathStep()
     }
 
+    private func livePath() -> ZonePath? {
+        guard let id = activePathId,
+              let named = ZonePaths.named(id, for: settings.car)
+        else { return nil }
+        return ZonePaths.adapted(named, controllers: controllers)
+    }
+
     private func scheduleNextPathStep() {
         pathTimer?.invalidate()
         let interval = ZonePaths.stepMs(speed: pathSpeed) / 1000
         pathTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                guard let live = ZonePaths.named(self.activePathId ?? "", for: self.settings.car) else { return }
+                guard let live = self.livePath(), !live.steps.isEmpty else {
+                    self.stopPath()
+                    return
+                }
                 self.pathStepIndex = (self.pathStepIndex + 1) % live.steps.count
                 self.applyPathStep(live)
                 self.scheduleNextPathStep()
@@ -1037,8 +1070,11 @@ final class GarageStore: ObservableObject {
             guard let peripheral = hub.peripheral(id: id) else { continue }
             let lit: Bool = {
                 if !sideHot.isEmpty {
-                    return sideHot.contains {
-                        $0.zone == controllers[index].zone && $0.side == controllers[index].side
+                    return sideHot.contains { beat in
+                        guard beat.zone == controllers[index].zone else { return false }
+                        if beat.side == .center || beat.side == .both { return true }
+                        let side = controllers[index].side
+                        return side == beat.side || side == .both || side == .center
                     }
                 }
                 return hot.contains(controllers[index].zone)
@@ -1071,8 +1107,9 @@ final class GarageStore: ObservableObject {
     }
 
     func setEffectSpeed(_ percent: Int) {
+        let clamped = min(100, max(0, percent))
         mutate { controller, peripheral, _ in
-            controller.effectSpeed = percent
+            controller.effectSpeed = clamped
             writeFrames(to: peripheral, advertisedName: controller.advertisedName) { model in
                 [ElkProtocol.speed(model, percent: percent)]
             }

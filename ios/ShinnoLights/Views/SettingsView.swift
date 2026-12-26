@@ -373,8 +373,9 @@ struct SpeedBandEditor: View {
                     HStack {
                         Text("Path speed")
                         Spacer()
-                        Text("\(band.pathSpeed)")
-                            .foregroundStyle(Color.white.opacity(0.55))
+                        TypedNumberField(value: band.pathSpeed, range: 0...100) { value in
+                            update { $0.pathSpeed = value }
+                        }
                     }
                     .font(.system(size: 14, weight: .semibold))
                     Slider(
@@ -388,8 +389,9 @@ struct SpeedBandEditor: View {
                     HStack {
                         Text("Animation speed")
                         Spacer()
-                        Text("\(band.effectSpeed)")
-                            .foregroundStyle(Color.white.opacity(0.55))
+                        TypedNumberField(value: band.effectSpeed, range: 0...100) { value in
+                            update { $0.effectSpeed = value }
+                        }
                     }
                     .font(.system(size: 14, weight: .semibold))
                     Slider(
@@ -408,19 +410,25 @@ struct SpeedBandEditor: View {
                             .font(.system(size: 13))
                             .foregroundStyle(Color.white.opacity(0.55))
                     } else {
-                        Stepper("From \(Int(band.minMph)) mph", value: Binding(
-                            get: { band.minMph },
-                            set: { setBandStart($0) }
-                        ), in: 1.0...120.0, step: 1)
+                        HStack {
+                            Text("From")
+                            Spacer()
+                            TypedNumberField(value: Int(band.minMph), range: 1...120, suffix: "mph") { value in
+                                setBandStart(Double(value))
+                            }
+                        }
                         .font(.system(size: 14, weight: .semibold))
                     }
                     if band.maxMph != nil {
-                        Stepper("Until \(Int(band.maxMph ?? 0)) mph", value: Binding(
-                            get: { band.maxMph ?? band.minMph + 1 },
-                            set: { setBandEnd($0) }
-                        ), in: 1.0...160.0, step: 1)
+                        HStack {
+                            Text("Until")
+                            Spacer()
+                            TypedNumberField(value: Int(band.maxMph ?? 0), range: 1...160, suffix: "mph") { value in
+                                setBandEnd(Double(value))
+                            }
+                        }
                         .font(.system(size: 14, weight: .semibold))
-                        Text("Moving this edge moves the next band with it.")
+                        Text("Each band keeps its own range. A typed edge moves the next band with it, so the ranges cannot overlap.")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.white.opacity(0.45))
                     } else {
@@ -464,9 +472,12 @@ struct SpeedBandEditor: View {
                                         .foregroundStyle(Color.white.opacity(0.5))
                                 }
                                 Spacer()
-                                Text("\(step.seconds)s")
-                                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(Color.white.opacity(0.7))
+                                TypedNumberField(value: step.seconds, range: 3...60, suffix: "s") { value in
+                                    update { band in
+                                        guard let stepIndex = band.queue.firstIndex(where: { $0.id == step.id }) else { return }
+                                        band.queue[stepIndex].seconds = value
+                                    }
+                                }
                                 Stepper("", value: Binding(
                                     get: { step.seconds },
                                     set: { value in
@@ -768,7 +779,12 @@ private struct DayPeriodEditor: View {
             },
             set: { date in
                 let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                period.startMinute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+                var minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+                let taken = Set(garage.settings.daySchedule.periods.filter { $0.id != period.id }.map(\.startMinute))
+                while taken.contains(minute) {
+                    minute = (minute + 1) % (24 * 60)
+                }
+                period.startMinute = minute
             }
         )
     }

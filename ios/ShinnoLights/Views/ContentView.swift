@@ -109,6 +109,55 @@ struct ContentView: View {
     }
 }
 
+struct TypedNumberField: View {
+    var value: Int
+    var range: ClosedRange<Int>
+    var suffix: String = ""
+    var onCommit: (Int) -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 2) {
+            TextField("", text: $draft)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .frame(width: 44)
+                .focused($focused)
+                .onSubmit(commit)
+            if !suffix.isEmpty {
+                Text(suffix)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.62))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.08), in: Capsule())
+        .onAppear { draft = "\(value)" }
+        .onChange(of: value) { _, next in
+            if !focused { draft = "\(next)" }
+        }
+        .onChange(of: focused) { _, isFocused in
+            if !isFocused { commit() }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focused = false }
+            }
+        }
+    }
+
+    private func commit() {
+        let parsed = Int(draft.filter(\.isNumber)) ?? value
+        let clamped = min(range.upperBound, max(range.lowerBound, parsed))
+        draft = "\(clamped)"
+        if clamped != value { onCommit(clamped) }
+    }
+}
+
 @MainActor
 private func noteManualLightChange() {
     SpeedDriveMonitor.shared.noteManualChange()
@@ -450,9 +499,10 @@ struct ColorScreen: View {
                         Text("Brightness")
                             .font(.system(size: 14, weight: .semibold))
                         Spacer()
-                        Text("\(live?.brightness ?? 50)%")
-                            .font(.system(size: 14, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Color.white.opacity(0.62))
+                        TypedNumberField(value: live?.brightness ?? 50, range: 1...100, suffix: "%") { value in
+                            noteManualLightChange()
+                            garage.setBrightness(value)
+                        }
                     }
                     Slider(
                         value: Binding(
@@ -626,12 +676,12 @@ struct ModesScreen: View {
                     .padding(.horizontal, 16)
 
                 if pathsEnabled, browser == .paths, query.isEmpty {
-                    Text("Paths jump zone to zone from your phone. Regular modes stay on each kit.")
+                    Text("Paths use the kits you have. A missing zone is skipped, and a side chase still runs on split mirrors or bumper.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .padding(.horizontal, 16)
                     if !garage.crossfireReady {
-                        Text("Crossfire needs a Left and Right kit on the same zone.")
+                        Text("Left and Right need two kits on the same zone. Until then, side paths run across the zones you have.")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.white.opacity(0.55))
                             .padding(.horizontal, 16)
@@ -744,9 +794,14 @@ struct ModesScreen: View {
                 Text("Speed")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Text("\(speed)")
-                    .font(.system(size: 14, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Color.white.opacity(0.62))
+                TypedNumberField(value: speed, range: 0...100) { value in
+                    noteManualLightChange()
+                    if garage.activePathId != nil || browser == .paths {
+                        garage.pathSpeed = value
+                    } else {
+                        garage.setEffectSpeed(value)
+                    }
+                }
             }
             Slider(
                 value: Binding(
@@ -824,7 +879,8 @@ struct ModesScreen: View {
     }
 
     private func pathTile(_ path: ZonePath) -> some View {
-        let locked = path.requiresSplitSides && !garage.crossfireReady
+        let locked = !garage.controllers.isEmpty && !garage.canRunPath(path)
+        let note = garage.pathAvailabilityNote(path)
         let selected = garage.activePathId == path.id
         return Button {
             guard !locked else { return }
@@ -847,8 +903,8 @@ struct ModesScreen: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.58))
                     .lineLimit(2)
-                if locked {
-                    Text("Needs 2 controllers")
+                if let note {
+                    Text(note)
                         .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
