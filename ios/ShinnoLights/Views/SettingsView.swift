@@ -82,9 +82,9 @@ struct SettingsView: View {
                             "Edit the example, then add more times.",
                             isOn: $garage.settings.daySchedule.enabled
                         )
-                        ForEach($garage.settings.daySchedule.periods) { $period in
+                        ForEach(garage.settings.daySchedule.periods) { period in
                             VStack(alignment: .leading, spacing: 0) {
-                                DayPeriodEditor(period: $period)
+                                DayPeriodEditor(period: periodBinding(id: period.id))
                                 if garage.settings.daySchedule.periods.count > 1 {
                                     Button("Remove time") {
                                         garage.settings.daySchedule.removePeriod(id: period.id)
@@ -211,6 +211,27 @@ struct SettingsView: View {
 
     private var cardBackground: some View {
         Color(white: 0.11)
+    }
+
+    /// Look up the time by id so Remove time cannot leave a dead array binding behind.
+    private func periodBinding(id: String) -> Binding<DayPeriod> {
+        Binding(
+            get: {
+                garage.settings.daySchedule.periods.first { $0.id == id }
+                    ?? garage.settings.daySchedule.periods.first
+                    ?? DaySchedule.standard.periods[0]
+            },
+            set: { updated in
+                guard let index = garage.settings.daySchedule.periods.firstIndex(where: { $0.id == id }) else { return }
+                var periods = garage.settings.daySchedule.periods
+                periods[index] = updated
+                periods.sort {
+                    if $0.startMinute == $1.startMinute { return $0.id < $1.id }
+                    return $0.startMinute < $1.startMinute
+                }
+                garage.settings.daySchedule.periods = periods
+            }
+        )
     }
 
     private func sectionLabel(_ title: String) -> some View {
@@ -657,15 +678,17 @@ struct SpeedBandEditor: View {
     }
 
     private func setBandStart(_ value: Double) {
+        guard garage.settings.speedDriveConfig.bands.contains(where: { $0.id == bandId }) else { return }
         let index = bandIndex
         var config = garage.settings.speedDriveConfig
+        guard config.bands.indices.contains(index) else { return }
         if config.bands.count == 1 {
             config.bands[0].minMph = max(0, value)
             config.normalizeBandRanges()
             garage.settings.speedDriveConfig = config
             return
         }
-        guard index > 0 else { return }
+        guard index > 0, config.bands.indices.contains(index - 1) else { return }
         let floor = config.bands[index - 1].minMph + 1
         let ceiling = (config.bands[index].maxMph ?? 160) - 1
         let edge = min(max(value, floor), max(floor, ceiling))
@@ -675,14 +698,16 @@ struct SpeedBandEditor: View {
     }
 
     private func setBandEnd(_ value: Double) {
+        guard garage.settings.speedDriveConfig.bands.contains(where: { $0.id == bandId }) else { return }
         let index = bandIndex
         var config = garage.settings.speedDriveConfig
+        guard config.bands.indices.contains(index) else { return }
         if config.bands.count == 1 {
             config.bands[0].maxMph = max(config.bands[0].minMph + 1, value)
             garage.settings.speedDriveConfig = config
             return
         }
-        guard index < config.bands.count - 1 else { return }
+        guard index < config.bands.count - 1, config.bands.indices.contains(index + 1) else { return }
         let floor = config.bands[index].minMph + 1
         let nextMax = config.bands[index + 1].maxMph ?? (config.bands[index + 1].minMph + 80)
         let ceiling = max(floor, nextMax - 1)
@@ -838,7 +863,6 @@ private struct DayPeriodEditor: View {
                     minute = (minute + 1) % (24 * 60)
                 }
                 period.startMinute = minute
-                garage.settings.daySchedule.periods.sort { $0.startMinute < $1.startMinute }
             }
         )
     }

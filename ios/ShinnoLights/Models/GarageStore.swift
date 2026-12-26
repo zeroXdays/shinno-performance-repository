@@ -208,7 +208,7 @@ struct SpeedBand: Codable, Equatable, Identifiable {
         if config.loopsQueues, queue.count > 1 {
             return "Loop \(queue.count) steps"
         }
-        return "Hold \(queue[0].title)"
+        return "Hold \(queue.first?.title ?? "animation")"
     }
 }
 
@@ -292,13 +292,18 @@ struct SpeedDriveConfig: Codable, Equatable {
 
     func band(forMph mph: Double) -> SpeedBand {
         bands.first { band in
-            mph >= band.minMph && (band.maxMph == nil || mph < band.maxMph!)
+            guard mph >= band.minMph else { return false }
+            guard let maxMph = band.maxMph else { return true }
+            return mph < maxMph
         } ?? bands.last ?? SpeedDriveConfig.standard.bands[0]
     }
 
     mutating func addBand() {
+        if bands.isEmpty {
+            bands = SpeedDriveConfig.standard.bands
+        }
         normalizeBandRanges()
-        let previous = bands[bands.count - 1]
+        guard let previous = bands.last else { return }
         let start = previous.minMph + 10
         bands[bands.count - 1].maxMph = start
         bands.append(
@@ -1448,8 +1453,14 @@ final class GarageStore: ObservableObject {
             settings.car = .q50
         }
         settings.speedDriveConfig.replaceAutomaticBandsIfNeeded()
+        if settings.speedDriveConfig.bands.isEmpty {
+            settings.speedDriveConfig.bands = SpeedDriveConfig.standard.bands
+        }
         settings.speedDriveConfig.normalizeBandRanges()
         settings.daySchedule.replaceAutomaticPeriodsIfNeeded()
+        if settings.daySchedule.periods.isEmpty {
+            settings.daySchedule.periods = DaySchedule.standard.periods
+        }
     }
 }
 
