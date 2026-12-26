@@ -15,7 +15,7 @@ struct ShinnoLightsApp: App {
             .tint(Color(red: 0.88, green: 0.02, blue: 0))
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
+            if phase == .active, !garage.needsSetup {
                 garage.hub.requestBluetoothAccess()
                 garage.hub.startScan()
                 if garage.settings.autoConnect {

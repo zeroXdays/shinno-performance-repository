@@ -638,6 +638,15 @@ struct ModesScreen: View {
     @State private var browser: ModesBrowser = .group(.run)
     @State private var query = ""
 
+    private static let pathColors: [(name: String, hex: String, rgb: RGB)] = [
+        ("Shinno red", "#C41220", RGB(r: 196, g: 18, b: 32)),
+        ("Warm white", "#FFF8F0", RGB(r: 255, g: 248, b: 240)),
+        ("Ice", "#28D2FF", RGB(r: 40, g: 210, b: 255)),
+        ("Amber", "#FF961E", RGB(r: 255, g: 150, b: 30)),
+        ("Violet", "#9628FF", RGB(r: 150, g: 40, b: 255)),
+        ("Green", "#2ECC71", RGB(r: 46, g: 204, b: 113)),
+    ]
+
     private var effectCar: CarKind {
         if garage.controllers.contains(where: { ElkProtocol.isLeddmxName($0.advertisedName) }) {
             return .g37
@@ -773,6 +782,44 @@ struct ModesScreen: View {
                 Spacer(minLength: 0)
             }
 
+            if activePath != nil || browser == .paths {
+                HStack(spacing: 8) {
+                    ForEach(Self.pathColors, id: \.hex) { swatch in
+                        Button {
+                            noteManualLightChange()
+                            garage.setPathColor(swatch.rgb)
+                        } label: {
+                            Circle()
+                                .fill(swatch.rgb.color)
+                                .frame(width: 22, height: 22)
+                                .overlay(Circle().stroke(garage.pathColor == swatch.rgb ? Color.white : Color.clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                HexColorField(color: garage.pathColor) { rgb in
+                    noteManualLightChange()
+                    garage.setPathColor(rgb)
+                }
+                HStack {
+                    Text(garage.pathEffectIds.isEmpty ? "Solid path" : "Stack \(garage.pathEffectIds.count)")
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    if !garage.pathEffectIds.isEmpty {
+                        Button("Clear stack") { garage.clearPathEffects() }
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                if !garage.pathEffectIds.isEmpty {
+                    Text(garage.pathEffectIds.compactMap { id in
+                        EffectsCatalog.effects(for: effectCar).first { $0.id == id }?.name
+                    }.joined(separator: " · "))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .lineLimit(2)
+                }
+            }
+
             if activePath != nil {
                 HStack(spacing: 6) {
                     ForEach(garage.settings.car.kitZones) { zone in
@@ -842,7 +889,10 @@ struct ModesScreen: View {
                 return
             }
             noteManualLightChange()
-            if garage.activePathId != nil { garage.stopPath() }
+            if browser == .paths || garage.activePathId != nil {
+                garage.stackPathEffect(effect.id)
+                return
+            }
             garage.setEffect(effect.id)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -1036,8 +1086,10 @@ struct FirstRunSetupView: View {
                     )
                     garage.finishSetup(car: car, plan: plan)
                     tab = .scan
-                    garage.hub.requestBluetoothAccess()
-                    garage.hub.startScan()
+                    Task { @MainActor in
+                        garage.hub.requestBluetoothAccess()
+                        garage.hub.startScan()
+                    }
                 }
             }
             .font(.system(size: 16, weight: .bold))
@@ -1055,6 +1107,10 @@ struct FirstRunSetupView: View {
                 Button("Skip") {
                     garage.finishSetup(car: car, plan: KitPlan())
                     tab = .scan
+                    Task { @MainActor in
+                        garage.hub.requestBluetoothAccess()
+                        garage.hub.startScan()
+                    }
                 }
                 .font(.system(size: 14, weight: .semibold))
                 .frame(maxWidth: .infinity)
@@ -1342,12 +1398,14 @@ struct DevicesScreen: View {
                     .foregroundStyle(Color.white.opacity(0.55))
             }
 
-            Button("Test device") { garage.identifyDevice(controller.id) }
-                .font(.system(size: 12, weight: .semibold))
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(Color.white.opacity(0.06), in: Capsule())
+            if peers.count >= 2, controller.zone == .mirrors || controller.zone == .bumper {
+                Button("Test device") { garage.identifyDevice(controller.id) }
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.06), in: Capsule())
+            }
 
             HStack(spacing: 8) {
                 Button(controller.connected ? "Disconnect" : "Connect") {
