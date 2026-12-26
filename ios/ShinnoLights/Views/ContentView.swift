@@ -801,23 +801,6 @@ struct ModesScreen: View {
                     noteManualLightChange()
                     garage.setPathColor(rgb)
                 }
-                HStack {
-                    Text(garage.pathEffectIds.isEmpty ? "Solid path" : "Stack \(garage.pathEffectIds.count)")
-                        .font(.system(size: 12, weight: .semibold))
-                    Spacer()
-                    if !garage.pathEffectIds.isEmpty {
-                        Button("Clear stack") { garage.clearPathEffects() }
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                }
-                if !garage.pathEffectIds.isEmpty {
-                    Text(garage.pathEffectIds.compactMap { id in
-                        EffectsCatalog.effects(for: effectCar).first { $0.id == id }?.name
-                    }.joined(separator: " · "))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.55))
-                    .lineLimit(2)
-                }
             }
 
             if activePath != nil {
@@ -889,10 +872,6 @@ struct ModesScreen: View {
                 return
             }
             noteManualLightChange()
-            if browser == .paths || garage.activePathId != nil {
-                garage.stackPathEffect(effect.id)
-                return
-            }
             garage.setEffect(effect.id)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
