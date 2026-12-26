@@ -1153,8 +1153,14 @@ final class GarageStore: ObservableObject {
     }
 
     func startPath(_ id: String) {
-        guard settings.car.supportsZonePaths else { return }
-        guard let named = ZonePaths.named(id, for: settings.car) else { return }
+        guard settings.car.supportsZonePaths else {
+            lastError = "Paths need a Q50."
+            return
+        }
+        guard let named = ZonePaths.named(id, for: settings.car) else {
+            lastError = "That path is not available."
+            return
+        }
         guard !controllers.isEmpty else {
             lastError = "Add devices on Scan before running a zone path."
             return
@@ -1238,9 +1244,10 @@ final class GarageStore: ObservableObject {
     }
 
     private func applyPathStep(_ path: ZonePath) {
-        let hot = path.steps[pathStepIndex % max(path.steps.count, 1)]
+        guard !path.steps.isEmpty else { return }
+        let hot = path.steps[pathStepIndex % path.steps.count]
         activePathZones = hot
-        let usesSides = !path.sideSteps.isEmpty
+        let usesSides = path.sideSteps.contains { !$0.isEmpty }
         let sideHot = usesSides ? path.sideSteps[pathStepIndex % path.sideSteps.count] : []
         let effectId = pathEffectIds.isEmpty ? nil : pathEffectIds[pathEffectIndex % pathEffectIds.count]
         for index in controllers.indices {
@@ -1255,6 +1262,7 @@ final class GarageStore: ObservableObject {
                         return side == beat.side || side == .both || side == .center
                     }
                 }
+                // Zone paths light every kit in the zone, including split Left and Right.
                 return hot.contains(controllers[index].zone)
             }()
             let color = pathColorOverride ?? controllers[index].color

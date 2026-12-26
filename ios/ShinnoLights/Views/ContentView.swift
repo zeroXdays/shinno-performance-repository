@@ -1672,6 +1672,7 @@ struct HexColorField: View {
     var color: RGB
     var onCommit: (RGB) -> Void
     @State private var draft = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1682,8 +1683,10 @@ struct HexColorField: View {
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                .focused($focused)
                 .onSubmit { commit() }
                 .onChange(of: draft) { _, next in
+                    guard focused else { return }
                     let compact = next.trimmingCharacters(in: .whitespacesAndNewlines)
                     if compact.count == 6 || compact.count == 7, let parsed = RGB.parse(hex: compact) {
                         onCommit(parsed)

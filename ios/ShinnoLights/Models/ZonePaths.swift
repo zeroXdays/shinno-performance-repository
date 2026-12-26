@@ -233,14 +233,30 @@ enum ZonePaths {
         all.first { $0.id == id }
     }
 
+    /// Drop zones this car does not have. An empty step is an off beat and stays in the chase.
+    private static func clipSteps(_ steps: [[ZoneKind]], keeping zones: Set<ZoneKind>) -> [[ZoneKind]] {
+        steps.compactMap { step in
+            if step.isEmpty { return [] }
+            let kept = step.filter { zones.contains($0) }
+            return kept.isEmpty ? nil : kept
+        }
+    }
+
+    /// A zone chase that no longer changes which kits are lit still needs a second beat.
+    private static func keepChaseMoving(_ steps: [[ZoneKind]]) -> [[ZoneKind]] {
+        let lit = Set(steps.filter { !$0.isEmpty }.map { Set($0) })
+        guard lit.count <= 1, steps.last?.isEmpty != true else { return steps }
+        return steps + [[]]
+    }
+
     /// Paths whose steps only use kit zones for this car.
     /// Returns none when the car does not support Paths yet (G37 emblem-only).
     static func forCar(_ car: CarKind) -> [ZonePath] {
         guard car.supportsZonePaths else { return [] }
         let allowed = Set(car.kitZones)
         return all.compactMap { path in
-            let steps = path.steps.map { step in step.filter { allowed.contains($0) } }.filter { !$0.isEmpty }
-            guard !steps.isEmpty else { return nil }
+            let steps = clipSteps(path.steps, keeping: allowed)
+            guard steps.contains(where: { !$0.isEmpty }) else { return nil }
             let sideSteps = path.sideSteps
                 .map { step in step.filter { allowed.contains($0.zone) } }
             return ZonePath(
@@ -251,7 +267,7 @@ enum ZonePaths {
                 restOff: path.restOff,
                 swatch: path.swatch,
                 sideSteps: sideSteps,
-                requiresSplitSides: path.requiresSplitSides && !sideSteps.isEmpty
+                requiresSplitSides: path.requiresSplitSides && sideSteps.contains { !$0.isEmpty }
             )
         }
     }
@@ -261,9 +277,7 @@ enum ZonePaths {
     static func adapted(_ path: ZonePath, controllers: [PairedController]) -> ZonePath? {
         let zones = Set(controllers.map(\.zone))
         guard !zones.isEmpty else { return nil }
-        let zoneSteps = path.steps
-            .map { $0.filter { zones.contains($0) } }
-            .filter { !$0.isEmpty }
+        var zoneSteps = clipSteps(path.steps, keeping: zones)
 
         let splitZones = Set(zones.filter { zone in
             let sides = Set(controllers.filter { $0.zone == zone }.map(\.side))
@@ -281,6 +295,9 @@ enum ZonePaths {
         let litSideBeats = sideSteps.filter { !$0.isEmpty }.count
 
         let useSides = path.requiresSplitSides && litSideBeats >= 1 && !splitZones.isEmpty
+        if !useSides, path.sideSteps.isEmpty {
+            zoneSteps = keepChaseMoving(zoneSteps)
+        }
         let steps = useSides ? sideSteps.map { beat in Array(Set(beat.map(\.zone))) } : zoneSteps
         guard steps.contains(where: { !$0.isEmpty }) else { return nil }
         return ZonePath(
