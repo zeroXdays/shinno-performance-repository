@@ -258,6 +258,13 @@ final class BleHub: NSObject, ObservableObject {
         switch peripheral.state {
         case .connected:
             connectStarted[peripheral.identifier] = nil
+            // A restored link can already be connected with no write characteristic yet.
+            // Discovering services is what marks the kit connected in the app.
+            if writeChars[peripheral.identifier] == nil {
+                peripheral.discoverServices(nil)
+            } else {
+                onConnected?(peripheral.identifier)
+            }
             return
         case .connecting:
             let started = connectStarted[peripheral.identifier] ?? Date()
@@ -332,12 +339,17 @@ final class BleHub: NSObject, ObservableObject {
             shouldReconnect.insert(peripheral.identifier)
         }
         if peripheral.state == .connected, writeChars[peripheral.identifier] != nil {
+            onConnected?(peripheral.identifier)
             return
         }
         let peripheralId = peripheral.identifier
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connectWaiters[peripheralId] = continuation
-            central.connect(peripheral, options: nil)
+            if peripheral.state == .connected {
+                peripheral.discoverServices(nil)
+            } else {
+                central.connect(peripheral, options: nil)
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
                 guard let hub = self else { return }
                 guard let waiter = hub.connectWaiters.removeValue(forKey: peripheralId) else { return }

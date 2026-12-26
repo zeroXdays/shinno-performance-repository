@@ -641,13 +641,16 @@ final class GarageStore: ObservableObject {
 
     private func startReconnectWatch() {
         reconnectTimer?.invalidate()
-        reconnectTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.settings.autoConnect, !self.controllers.isEmpty else { return }
                 self.hub.startScan()
                 self.restoreConnections()
+                self.markReadyConnections()
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        reconnectTimer = timer
     }
 
     func persist() {
@@ -735,6 +738,19 @@ final class GarageStore: ObservableObject {
         guard settings.autoConnect else { return }
         let ids = controllers.map(\.id).filter { !heldDisconnected.contains($0) }
         hub.restore(ids)
+        markReadyConnections()
+    }
+
+    /// If Bluetooth already finished discovery, show the kit as connected even when the callback was missed.
+    private func markReadyConnections() {
+        for index in controllers.indices {
+            let id = controllers[index].id
+            guard !heldDisconnected.contains(id) else { continue }
+            let ready = hub.peripheral(id: id)?.state == .connected && !hub.writableUUIDs(for: id).isEmpty
+            if controllers[index].connected != ready {
+                controllers[index].connected = ready
+            }
+        }
     }
 
     func pushLastLook(_ id: UUID) {
@@ -783,6 +799,9 @@ final class GarageStore: ObservableObject {
         }
         do {
             try await hub.connect(peripheral)
+            if let index = controllers.firstIndex(where: { $0.id == id }) {
+                controllers[index].connected = true
+            }
             lastError = nil
         } catch {
             lastError = error.localizedDescription
