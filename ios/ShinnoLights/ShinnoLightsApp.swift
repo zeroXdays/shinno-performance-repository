@@ -15,6 +15,9 @@ struct ShinnoLightsApp: App {
             .tint(Color(red: 0.88, green: 0.02, blue: 0))
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                garage.persistSettings()
+            }
             guard !garage.needsSetup else { return }
             if phase == .active {
                 garage.resumeAutoConnect()

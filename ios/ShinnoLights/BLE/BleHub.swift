@@ -114,10 +114,10 @@ final class BleHub: NSObject, ObservableObject {
             bluetoothState = .unauthorized
             status = BluetoothState.unauthorized.detail
         case .allowedAlways:
-            if central.state == .poweredOn {
-                startScan()
-            } else {
+            if central == nil {
                 createCentral(withRestore: true)
+            } else if central.state == .poweredOn {
+                startScan()
             }
         @unknown default:
             createCentral(withRestore: false)
@@ -217,7 +217,16 @@ final class BleHub: NSObject, ObservableObject {
     func setAutoReconnect(_ enabled: Bool) {
         autoReconnect = enabled
         if !enabled {
+            let pending = shouldReconnect
             shouldReconnect.removeAll()
+            for id in pending {
+                guard connectWaiters[id] == nil,
+                      let peripheral = peripherals[id],
+                      peripheral.state == .connecting
+                else { continue }
+                connectStarted[id] = nil
+                central.cancelPeripheralConnection(peripheral)
+            }
         }
     }
 

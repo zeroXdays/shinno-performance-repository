@@ -584,6 +584,7 @@ final class GarageStore: ObservableObject {
         }
         hub.onConnected = { [weak self] id in
             guard let self, let index = self.controllers.firstIndex(where: { $0.id == id }) else { return }
+            guard !self.controllers[index].connected else { return }
             self.controllers[index].connected = true
             self.pushLastLook(id)
         }
@@ -612,23 +613,27 @@ final class GarageStore: ObservableObject {
                 }
             }
             .store(in: &bag)
+        // Published emits before the property changes, so save the emitted value.
         $controllers
             .dropFirst()
-            .sink { [weak self] _ in
-                self?.persist()
+            .sink { [weak self] controllers in
+                guard let self else { return }
+                self.persistDevices(controllers, using: self.settings)
             }
             .store(in: &bag)
         $settings
             .dropFirst()
             .sink { [weak self] settings in
                 guard let self else { return }
-                self.persistSettings()
+                self.saveSettings(settings)
                 guard settings.autoConnect != self.lastAutoConnect else { return }
                 self.lastAutoConnect = settings.autoConnect
                 self.hub.setAutoReconnect(settings.autoConnect)
                 if settings.autoConnect {
                     self.heldDisconnected.removeAll()
-                    self.restoreConnections()
+                    DispatchQueue.main.async { [weak self] in
+                        self?.restoreConnections()
+                    }
                 }
             }
             .store(in: &bag)
@@ -638,13 +643,11 @@ final class GarageStore: ObservableObject {
         resumeAutoConnect()
     }
 
-    /// Auto-reconnect stays on across launches. If it is on and kits are saved, scan and connect them.
+    /// Use the saved Auto-reconnect setting on launch and whenever the app returns to the foreground.
     func resumeAutoConnect() {
-        guard settings.autoConnect else { return }
-        hub.setAutoReconnect(true)
-        hub.requestBluetoothAccess()
+        hub.setAutoReconnect(settings.autoConnect)
         hub.startScan()
-        guard !controllers.isEmpty else { return }
+        guard settings.autoConnect, !controllers.isEmpty else { return }
         restoreConnections()
     }
 
@@ -663,6 +666,10 @@ final class GarageStore: ObservableObject {
     }
 
     func persist() {
+        persistDevices(controllers, using: settings)
+    }
+
+    private func persistDevices(_ controllers: [PairedController], using settings: AppSettings) {
         guard settings.rememberDevices else {
             UserDefaults.standard.removeObject(forKey: Self.storageKey)
             UserDefaults.standard.removeObject(forKey: Self.garageByCarKey)
@@ -685,10 +692,17 @@ final class GarageStore: ObservableObject {
     }
 
     func persistSettings() {
-        if let data = try? JSONEncoder().encode(settings) {
+        saveSettings(settings)
+    }
+
+    private func saveSettings(_ value: AppSettings) {
+        if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: Self.settingsKey)
         }
-        persist()
+        // When switching cars, the controller list still belongs to the previous car.
+        if value.car == settings.car {
+            persistDevices(controllers, using: value)
+        }
     }
 
     func pair(_ peripheral: CBPeripheral) async {
@@ -756,9 +770,11 @@ final class GarageStore: ObservableObject {
     /// Same lookup and connect path as the Devices Connect button.
     private func linkSaved(_ id: UUID, reportError: Bool) async {
         guard !heldDisconnected.contains(id) else { return }
+        guard reportError || settings.autoConnect else { return }
         while linking.contains(id) {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
+        guard !heldDisconnected.contains(id), reportError || settings.autoConnect else { return }
         hub.startScan()
         var peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id })
         if peripheral == nil {
@@ -781,6 +797,8 @@ final class GarageStore: ObservableObject {
             }
             return
         }
+        guard !heldDisconnected.contains(id), reportError || settings.autoConnect else { return }
+        guard controllers.contains(where: { $0.id == id }) else { return }
         linking.insert(id)
         defer { linking.remove(id) }
         do {
