@@ -1061,12 +1061,21 @@ struct FirstRunSetupView: View {
             .padding(.vertical, 14)
             .background(canContinue ? shinnoRed : Color.white.opacity(0.12), in: Capsule())
             .disabled(!canContinue)
-            if step == 1 {
-                Button("Back") { step = 0 }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(.plain)
+            HStack {
+                if step == 1 {
+                    Button("Back") { step = 0 }
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                Button("Skip") {
+                    garage.finishSetup(car: car, plan: KitPlan())
+                    tab = .scan
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.white.opacity(0.7))
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
