@@ -46,7 +46,7 @@ struct SettingsView: View {
                             Text("Speed bands")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
-                            Text("Add as many speed bands as you want. Bands share an edge, so each speed lands in one band. Tap a band to set its look and queue.")
+                            Text("One example is included. Change its name, range, speeds, color, and queue, then add more speeds yourself.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Color.white.opacity(0.45))
                             ForEach(garage.settings.speedDriveConfig.bands) { band in
@@ -84,7 +84,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         toggleRow(
                             "Change with the time of day",
-                            "Applies the look for the current time to every light. Speed Drive takes over while the car is moving. Touching Color or Modes holds until the next time change.",
+                            "One example time is included. Change its time, speeds, color, and look, then add more times yourself. Speed Drive takes over while the car is moving.",
                             isOn: $garage.settings.daySchedule.enabled
                         )
                         ForEach($garage.settings.daySchedule.periods) { $period in
@@ -368,21 +368,19 @@ struct SpeedBandEditor: View {
                     HStack {
                         Text("Brightness")
                         Spacer()
-                        Text("\(band.brightness)%")
-                            .foregroundStyle(Color.white.opacity(0.55))
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    HStack(spacing: 8) {
-                        ForEach([25, 50, 75, 100], id: \.self) { preset in
-                            Button("\(preset)%") { update { $0.brightness = preset } }
-                                .font(.system(size: 12, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .foregroundStyle(band.brightness == preset ? .black : .white)
-                                .background(band.brightness == preset ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                        TypedNumberField(value: band.brightness, range: 1...100, suffix: "%") { value in
+                            update { $0.brightness = value }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .font(.system(size: 14, weight: .semibold))
+                    Slider(
+                        value: Binding(
+                            get: { Double(band.brightness) },
+                            set: { value in update { $0.brightness = Int(value.rounded()) } }
+                        ),
+                        in: 1...100
+                    )
+                    .tint(.white)
                     Text("Color \(band.colorName)")
                         .font(.system(size: 14, weight: .semibold))
                     HStack(spacing: 8) {
@@ -445,36 +443,30 @@ struct SpeedBandEditor: View {
                 }
 
                 editorCard("Speed range") {
-                    if bandIndex == 0 {
-                        Text("Starts at 0 mph.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.white.opacity(0.55))
-                    } else {
-                        HStack {
-                            Text("From")
-                            Spacer()
-                            TypedNumberField(value: Int(band.minMph), range: 1...120, suffix: "mph") { value in
-                                setBandStart(Double(value))
-                            }
+                    HStack {
+                        Text("From")
+                        Spacer()
+                        TypedNumberField(value: Int(band.minMph), range: 0...120, suffix: "mph") { value in
+                            setBandStart(Double(value))
                         }
-                        .font(.system(size: 14, weight: .semibold))
                     }
-                    if band.maxMph != nil {
-                        HStack {
-                            Text("Until")
-                            Spacer()
-                            TypedNumberField(value: Int(band.maxMph ?? 0), range: 1...160, suffix: "mph") { value in
-                                setBandEnd(Double(value))
-                            }
+                    .font(.system(size: 14, weight: .semibold))
+                    HStack {
+                        Text("Until")
+                        Spacer()
+                        TypedNumberField(value: Int(band.maxMph ?? 160), range: 1...160, suffix: "mph") { value in
+                            setBandEnd(Double(value))
                         }
-                        .font(.system(size: 14, weight: .semibold))
-                        Text("Each band keeps its own range. A typed edge moves the next band with it, so the ranges cannot overlap.")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    if band.maxMph == nil {
+                        Text("No end speed. This band stays on at \(Int(band.minMph)) mph and above.")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.white.opacity(0.45))
                     } else {
-                        Text("This band stays active at \(Int(band.minMph)) mph and above.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                        Text("A typed edge moves the next band with it, so the ranges cannot overlap.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.white.opacity(0.45))
                     }
                 }
 
@@ -665,8 +657,14 @@ struct SpeedBandEditor: View {
 
     private func setBandStart(_ value: Double) {
         let index = bandIndex
-        guard index > 0 else { return }
         var config = garage.settings.speedDriveConfig
+        if config.bands.count == 1 {
+            config.bands[0].minMph = max(0, value)
+            config.normalizeBandRanges()
+            garage.settings.speedDriveConfig = config
+            return
+        }
+        guard index > 0 else { return }
         let floor = config.bands[index - 1].minMph + 1
         let ceiling = (config.bands[index].maxMph ?? 160) - 1
         let edge = min(max(value, floor), max(floor, ceiling))
@@ -678,6 +676,11 @@ struct SpeedBandEditor: View {
     private func setBandEnd(_ value: Double) {
         let index = bandIndex
         var config = garage.settings.speedDriveConfig
+        if config.bands.count == 1 {
+            config.bands[0].maxMph = max(config.bands[0].minMph + 1, value)
+            garage.settings.speedDriveConfig = config
+            return
+        }
         guard index < config.bands.count - 1 else { return }
         let floor = config.bands[index].minMph + 1
         let nextMax = config.bands[index + 1].maxMph ?? (config.bands[index + 1].minMph + 80)
@@ -750,8 +753,9 @@ private struct DayPeriodEditor: View {
                 HStack {
                     Text("Brightness")
                     Spacer()
-                    Text("\(period.brightness)%")
-                        .foregroundStyle(Color.white.opacity(0.55))
+                    TypedNumberField(value: period.brightness, range: 1...100, suffix: "%") { value in
+                        period.brightness = value
+                    }
                 }
                 .font(.system(size: 13, weight: .semibold))
                 Slider(
@@ -776,6 +780,13 @@ private struct DayPeriodEditor: View {
                         .buttonStyle(.plain)
                     }
                 }
+                HexColorField(
+                    color: period.color,
+                    onCommit: { rgb in
+                        period.color = rgb
+                        period.colorName = rgb.hex
+                    }
+                )
                 Picker("Look", selection: Binding(
                     get: { period.effectName ?? "" },
                     set: { period.effectName = $0.isEmpty ? nil : $0 }
@@ -790,8 +801,9 @@ private struct DayPeriodEditor: View {
                 HStack {
                     Text("Animation speed")
                     Spacer()
-                    Text("\(period.effectSpeed)")
-                        .foregroundStyle(Color.white.opacity(0.55))
+                    TypedNumberField(value: period.effectSpeed, range: 0...100) { value in
+                        period.effectSpeed = value
+                    }
                 }
                 .font(.system(size: 13, weight: .semibold))
                 Slider(

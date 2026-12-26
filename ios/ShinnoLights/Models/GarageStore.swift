@@ -238,9 +238,17 @@ struct SpeedDriveConfig: Codable, Equatable {
     }
 
     /// Keep neighboring bands sharing one edge so a speed always lands in exactly one band.
+    /// A single example band can use any from and until the owner types.
     mutating func normalizeBandRanges() {
         guard !bands.isEmpty else { return }
-        bands[0].minMph = 0
+        if bands.count == 1 {
+            bands[0].minMph = max(0, bands[0].minMph)
+            if let maxMph = bands[0].maxMph {
+                bands[0].maxMph = max(bands[0].minMph + 1, maxMph)
+            }
+            return
+        }
+        bands[0].minMph = max(0, bands[0].minMph)
         for index in bands.indices {
             bands[index].minMph = max(0, bands[index].minMph)
             if index > 0 {
@@ -256,51 +264,27 @@ struct SpeedDriveConfig: Codable, Equatable {
         }
     }
 
+    /// Replace the old automatic Parked / City / Highway set with the one editable example.
+    mutating func replaceAutomaticBandsIfNeeded() {
+        let automatic = Set(["parked", "city", "highway"])
+        guard bands.count == 3, Set(bands.map(\.id)) == automatic else { return }
+        bands = SpeedDriveConfig.standard.bands
+    }
+
     static let standard = SpeedDriveConfig(
         levers: [.brightness, .color, .animations, .queues],
         bands: [
             SpeedBand(
-                id: "parked",
-                name: "Parked",
+                id: "example",
+                name: "Example",
                 minMph: 0,
-                maxMph: 5,
-                color: RGB(r: 40, g: 210, b: 255),
-                colorName: "Ice",
-                brightness: 25,
-                pathSpeed: 30,
-                effectSpeed: 25,
-                queue: []
-            ),
-            SpeedBand(
-                id: "city",
-                name: "City",
-                minMph: 5,
-                maxMph: 40,
+                maxMph: nil,
                 color: RGB(r: 196, g: 18, b: 32),
                 colorName: "Red",
                 brightness: 50,
-                pathSpeed: 55,
-                effectSpeed: 55,
-                queue: [
-                    SpeedQueueStep(id: "city-1", title: "Red Running", effectName: "Red Running", pathId: nil, seconds: 8),
-                    SpeedQueueStep(id: "city-2", title: "Sweep", effectName: nil, pathId: "sweep", seconds: 6),
-                    SpeedQueueStep(id: "city-3", title: "7-Color Jump", effectName: "7-Color Jump", pathId: nil, seconds: 5),
-                ]
-            ),
-            SpeedBand(
-                id: "highway",
-                name: "Highway",
-                minMph: 40,
-                maxMph: nil,
-                color: RGB(r: 255, g: 252, b: 245),
-                colorName: "White",
-                brightness: 100,
-                pathSpeed: 85,
-                effectSpeed: 80,
-                queue: [
-                    SpeedQueueStep(id: "hwy-1", title: "Around", effectName: nil, pathId: "around", seconds: 8),
-                    SpeedQueueStep(id: "hwy-2", title: "7-Color Strobe", effectName: "7-Color Strobe", pathId: nil, seconds: 5),
-                ]
+                pathSpeed: 50,
+                effectSpeed: 50,
+                queue: []
             ),
         ],
         finishStepFirst: false
@@ -453,12 +437,15 @@ struct DaySchedule: Codable, Equatable {
     static let standard = DaySchedule(
         enabled: false,
         periods: [
-            DayPeriod(id: "morning", name: "Morning", startMinute: 6 * 60, power: true, brightness: 55, color: RGB(r: 255, g: 252, b: 245), colorName: "White", effectName: nil, effectSpeed: 40),
-            DayPeriod(id: "day", name: "Day", startMinute: 9 * 60, power: true, brightness: 80, color: RGB(r: 196, g: 18, b: 32), colorName: "Red", effectName: nil, effectSpeed: 50),
-            DayPeriod(id: "evening", name: "Evening", startMinute: 17 * 60, power: true, brightness: 60, color: RGB(r: 255, g: 150, b: 30), colorName: "Amber", effectName: "Red Running", effectSpeed: 45),
-            DayPeriod(id: "night", name: "Night", startMinute: 22 * 60, power: true, brightness: 25, color: RGB(r: 40, g: 210, b: 255), colorName: "Ice", effectName: nil, effectSpeed: 25),
+            DayPeriod(id: "example", name: "Example", startMinute: 8 * 60, power: true, brightness: 60, color: RGB(r: 196, g: 18, b: 32), colorName: "Red", effectName: nil, effectSpeed: 50),
         ]
     )
+
+    mutating func replaceAutomaticPeriodsIfNeeded() {
+        let automatic = Set(["morning", "day", "evening", "night"])
+        guard periods.count == 4, Set(periods.map(\.id)) == automatic else { return }
+        periods = DaySchedule.standard.periods
+    }
 
     func period(at date: Date, calendar: Calendar = .current) -> DayPeriod? {
         guard !periods.isEmpty else { return nil }
@@ -1421,7 +1408,9 @@ final class GarageStore: ObservableObject {
         if !settings.car.enabled {
             settings.car = .q50
         }
+        settings.speedDriveConfig.replaceAutomaticBandsIfNeeded()
         settings.speedDriveConfig.normalizeBandRanges()
+        settings.daySchedule.replaceAutomaticPeriodsIfNeeded()
     }
 }
 
