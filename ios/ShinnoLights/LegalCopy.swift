@@ -11,7 +11,7 @@ enum LegalCopy {
 
     static let howToTitle = "How to use Shinno Sync"
     static let howToBody = """
-    1. Power the lighting devices that shipped with your Shinno RGB kits (emblem, mirrors, bumper).
+    1. On first launch, pick the car and the Shinno kits you have. Scan then looks only for those kits and places each one as you add it. Power the lighting devices that shipped with your Shinno RGB kits.
     2. Turn Bluetooth on. Shinno Sync scans continuously while Bluetooth is on and lists nearby devices on Scan.
     3. Open Scan and tap Add on each device. Allow Bluetooth the first time iOS asks.
     4. After that, Shinno Sync reconnects saved devices when they power on and restores the last color and mode. You do not rescan every time.

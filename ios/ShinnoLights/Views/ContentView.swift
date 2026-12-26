@@ -25,6 +25,15 @@ struct ContentView: View {
     @State private var overlay: OverlayScreen?
 
     var body: some View {
+        if garage.needsSetup {
+            FirstRunSetupView(tab: $tab)
+                .environmentObject(garage)
+        } else {
+            appShell
+        }
+    }
+
+    private var appShell: some View {
         ZStack(alignment: .bottom) {
             Color.black.ignoresSafeArea()
             VStack(spacing: 0) {
@@ -941,6 +950,149 @@ struct ModesScreen: View {
     }
 }
 
+struct FirstRunSetupView: View {
+    @EnvironmentObject var garage: GarageStore
+    @Binding var tab: AppTab
+    @State private var step = 0
+    @State private var car: CarKind = .q50
+    @State private var zones: Set<ZoneKind> = [.emblem, .mirrors, .bumper]
+    @State private var splitZones: Set<ZoneKind> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("SHINNO")
+                .font(.system(size: 13, weight: .heavy))
+                .tracking(1.4)
+                .foregroundStyle(Color.white.opacity(0.55))
+            Text(step == 0 ? "Which car is this?" : "Which kits do you have?")
+                .font(.system(size: 28, weight: .bold))
+            Text(step == 0
+                 ? "Scan only lists the lighting kits that car can control."
+                 : "Scan will look for these kits and place each one as you add it.")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.white.opacity(0.6))
+
+            if step == 0 {
+                ForEach(CarKind.allCases) { option in
+                    Button {
+                        guard option.enabled else { return }
+                        car = option
+                        zones = option == .g37 ? [.emblem] : [.emblem, .mirrors, .bumper]
+                        splitZones = []
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(option.title)
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text(option.enabled ? carDetail(option) : "Coming soon")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.white.opacity(0.55))
+                            }
+                            Spacer()
+                            if car == option {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                        .padding(14)
+                        .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(car == option ? shinnoRed.opacity(0.8) : Color.clear, lineWidth: 1)
+                        )
+                        .opacity(option.enabled ? 1 : 0.45)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!option.enabled)
+                }
+            } else {
+                ForEach(car.kitZones) { zone in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            if zones.contains(zone) {
+                                zones.remove(zone)
+                                splitZones.remove(zone)
+                            } else {
+                                zones.insert(zone)
+                            }
+                        } label: {
+                            HStack {
+                                Text(zone.title)
+                                    .font(.system(size: 16, weight: .semibold))
+                                Spacer()
+                                Image(systemName: zones.contains(zone) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(zones.contains(zone) ? shinnoRed : Color.white.opacity(0.35))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        if zones.contains(zone), zone == .mirrors || zone == .bumper {
+                            HStack(spacing: 8) {
+                                splitChip("One kit, both sides", on: !splitZones.contains(zone)) {
+                                    splitZones.remove(zone)
+                                }
+                                splitChip("Left and Right", on: splitZones.contains(zone)) {
+                                    splitZones.insert(zone)
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+            }
+
+            Spacer()
+            Button(step == 0 ? "Continue" : "Scan for these kits") {
+                if step == 0 {
+                    step = 1
+                } else {
+                    let plan = KitPlan(
+                        zones: car.kitZones.filter { zones.contains($0) },
+                        splitZones: car.kitZones.filter { splitZones.contains($0) && zones.contains($0) }
+                    )
+                    garage.finishSetup(car: car, plan: plan)
+                    tab = .scan
+                    garage.hub.requestBluetoothAccess()
+                    garage.hub.startScan()
+                }
+            }
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(canContinue ? shinnoRed : Color.white.opacity(0.12), in: Capsule())
+            .disabled(!canContinue)
+            if step == 1 {
+                Button("Back") { step = 0 }
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.black.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+    }
+
+    private var canContinue: Bool {
+        step == 0 ? car.enabled : !zones.isEmpty
+    }
+
+    private func carDetail(_ car: CarKind) -> String {
+        car == .g37 ? "Emblem kit" : "Emblem, mirrors, and bumper"
+    }
+
+    private func splitChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.system(size: 12, weight: .semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .foregroundStyle(on ? Color.white : Color.white.opacity(0.65))
+            .background(on ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
+            .buttonStyle(.plain)
+    }
+}
+
 struct ScanScreen: View {
     @EnvironmentObject var garage: GarageStore
 
@@ -977,7 +1129,7 @@ struct ScanScreen: View {
                         .fill(garage.hub.scanning ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.3))
                         .frame(width: 7, height: 7)
                     Text(garage.hub.scanning
-                         ? "Scanning nearby. Only kits this car can control are listed."
+                         ? garage.settings.kitPlan.scanHint(for: garage.settings.car)
                          : "Bluetooth must be on. Nearby Shinno kits will appear below.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.55))
@@ -987,7 +1139,7 @@ struct ScanScreen: View {
                 VStack(spacing: 0) {
                     if unpaired.isEmpty {
                         Text(garage.hub.bluetoothState == .poweredOn
-                             ? "No kits yet. Power the Shinno products and stand near the car."
+                             ? garage.settings.kitPlan.scanHint(for: garage.settings.car)
                              : garage.hub.bluetoothState.detail)
                             .font(.system(size: 13))
                             .foregroundStyle(Color.white.opacity(0.6))

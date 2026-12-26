@@ -361,9 +361,12 @@ struct AppSettings: Codable, Equatable {
     var car: CarKind = .q50
     var speedDriveConfig: SpeedDriveConfig = .standard
     var daySchedule: DaySchedule = .standard
+    /// False only on a fresh install, before the car and kit questions are answered.
+    var setupComplete = false
+    var kitPlan = KitPlan()
 
     enum CodingKeys: String, CodingKey {
-        case speedDrive, autoAdd, autoConnect, rememberDevices, car, speedDriveConfig, daySchedule
+        case speedDrive, autoAdd, autoConnect, rememberDevices, car, speedDriveConfig, daySchedule, setupComplete, kitPlan
     }
 
     init() {}
@@ -377,6 +380,9 @@ struct AppSettings: Codable, Equatable {
         car = try box.decodeIfPresent(CarKind.self, forKey: .car) ?? .q50
         speedDriveConfig = try box.decodeIfPresent(SpeedDriveConfig.self, forKey: .speedDriveConfig) ?? .standard
         daySchedule = try box.decodeIfPresent(DaySchedule.self, forKey: .daySchedule) ?? .standard
+        // Older installs already chose a car in Garage. Only a missing settings file is a first install.
+        setupComplete = try box.decodeIfPresent(Bool.self, forKey: .setupComplete) ?? true
+        kitPlan = try box.decodeIfPresent(KitPlan.self, forKey: .kitPlan) ?? KitPlan()
     }
 
     func encode(to encoder: Encoder) throws {
@@ -388,6 +394,37 @@ struct AppSettings: Codable, Equatable {
         try box.encode(car, forKey: .car)
         try box.encode(speedDriveConfig, forKey: .speedDriveConfig)
         try box.encode(daySchedule, forKey: .daySchedule)
+        try box.encode(setupComplete, forKey: .setupComplete)
+        try box.encode(kitPlan, forKey: .kitPlan)
+    }
+}
+
+struct KitPlan: Codable, Equatable {
+    var zones: [ZoneKind] = []
+    /// Zones the owner said have a separate Left and Right kit.
+    var splitZones: [ZoneKind] = []
+
+    func expectedCount(for zone: ZoneKind) -> Int {
+        guard zones.contains(zone) else { return 0 }
+        return splitZones.contains(zone) ? 2 : 1
+    }
+
+    var expectedKitCount: Int {
+        zones.reduce(0) { $0 + expectedCount(for: $1) }
+    }
+
+    func scanHint(for car: CarKind) -> String {
+        if zones.isEmpty {
+            return car == .g37
+                ? "Power the G37 emblem. It shows up as LED-DMX or ELK-BLEDDM."
+                : "Power the Shinno kits and stand near the car. Q50 kits show up as ELK or MELK."
+        }
+        if car == .g37 {
+            return "Power the G37 emblem. It shows up as LED-DMX or ELK-BLEDDM."
+        }
+        let names = zones.map(\.title).joined(separator: ", ")
+        let split = splitZones.isEmpty ? "" : " Left and Right kits are separate for \(splitZones.map(\.title).joined(separator: " and "))."
+        return "Power the Q50 kits you selected\(names.isEmpty ? "" : ": \(names)"). They show up as ELK or MELK.\(split)"
     }
 }
 
@@ -629,7 +666,8 @@ final class GarageStore: ObservableObject {
             return
         }
         let used = Set(controllers.map(\.zone))
-        let zone = Self.guessZone(name, used: used, preferred: settings.car.kitZones)
+        let zone = plannedZone(name: name, used: used) ?? Self.guessZone(name, used: used, preferred: settings.car.kitZones)
+        let side = plannedSide(for: zone)
         do {
             try await hub.connect(peripheral)
             let model = ElkProtocol.resolve(
@@ -643,7 +681,7 @@ final class GarageStore: ObservableObject {
                     name: zone.title,
                     advertisedName: name,
                     zone: zone,
-                    side: KitSide.default(for: zone),
+                    side: side,
                     modelId: model.id,
                     power: true,
                     color: RGB(r: 196, g: 18, b: 32),
@@ -903,6 +941,40 @@ final class GarageStore: ObservableObject {
             setColor(period.color)
             setBrightness(period.brightness)
         }
+    }
+
+    var needsSetup: Bool {
+        !settings.setupComplete && controllers.isEmpty && garageByCar.values.allSatisfy(\.isEmpty)
+    }
+
+    func finishSetup(car: CarKind, plan: KitPlan) {
+        settings.car = car.enabled ? car : .q50
+        settings.kitPlan = plan
+        settings.setupComplete = true
+        controllers = garageByCar[settings.car] ?? []
+        persistSettings()
+    }
+
+    private func plannedZone(name: String, used: Set<ZoneKind>) -> ZoneKind? {
+        let plan = settings.kitPlan
+        guard !plan.zones.isEmpty else { return nil }
+        let guessed = Self.guessZone(name, used: used, preferred: plan.zones)
+        if plan.zones.contains(guessed), controllers.filter({ $0.zone == guessed }).count < plan.expectedCount(for: guessed) {
+            return guessed
+        }
+        return plan.zones.first { zone in
+            controllers.filter { $0.zone == zone }.count < plan.expectedCount(for: zone)
+        }
+    }
+
+    private func plannedSide(for zone: ZoneKind) -> KitSide {
+        guard settings.kitPlan.splitZones.contains(zone) else {
+            return KitSide.default(for: zone)
+        }
+        let taken = Set(controllers.filter { $0.zone == zone }.map(\.side))
+        if !taken.contains(.left) { return .left }
+        if !taken.contains(.right) { return .right }
+        return .both
     }
 
     func setCar(_ car: CarKind) {
