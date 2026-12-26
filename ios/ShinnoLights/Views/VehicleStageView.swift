@@ -171,8 +171,8 @@ private struct KitPairGlyph: View {
     var kits: [PairedController]
 
     var body: some View {
-        let left = kits.first { $0.side == .left || $0.side == .both } ?? kits.first
-        let right = kits.first { $0.side == .right || $0.side == .both } ?? kits.first
+        let left = kits.first { $0.side == .left } ?? kits.first { $0.side == .both } ?? kits.first
+        let right = kits.first { $0.side == .right } ?? kits.first { $0.side == .both } ?? kits.dropFirst().first ?? kits.first
         HStack(spacing: 8) {
             housing(kit: left, mirrored: false)
             housing(kit: right, mirrored: true)

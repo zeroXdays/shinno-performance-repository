@@ -689,6 +689,7 @@ final class GarageStore: ObservableObject {
                     connected: true
                 )
             )
+            splitPairIfNeeded(zone)
         } catch {
             lastError = error.localizedDescription
         }
@@ -761,8 +762,10 @@ final class GarageStore: ObservableObject {
     }
 
     func forget(_ id: UUID) {
+        let zone = controllers.first(where: { $0.id == id })?.zone
         hub.forget(id)
         controllers.removeAll { $0.id == id }
+        if let zone { splitPairIfNeeded(zone) }
         persist()
     }
 
@@ -781,8 +784,11 @@ final class GarageStore: ObservableObject {
 
     func setZone(_ id: UUID, _ zone: ZoneKind) {
         guard let index = controllers.firstIndex(where: { $0.id == id }) else { return }
+        let previous = controllers[index].zone
         controllers[index].zone = zone
         controllers[index].side = KitSide.default(for: zone)
+        splitPairIfNeeded(previous)
+        splitPairIfNeeded(zone)
         if controllers[index].name == ZoneKind.emblem.title
             || controllers[index].name == ZoneKind.mirrors.title
             || controllers[index].name == ZoneKind.bumper.title
@@ -806,13 +812,33 @@ final class GarageStore: ObservableObject {
             return
         }
         controllers[index].side = side == .center ? .both : side
-        if side == .left || side == .right {
+        if peers.count == 2, side == .left || side == .right {
+            let other: KitSide = side == .left ? .right : .left
+            if let peerIndex = controllers.firstIndex(where: { $0.zone == zone && $0.id != id }) {
+                controllers[peerIndex].side = other
+            }
+        } else if side == .left || side == .right {
             for peer in peers where peer.id != id && peer.side == side {
                 if let peerIndex = controllers.firstIndex(where: { $0.id == peer.id }) {
                     controllers[peerIndex].side = side == .left ? .right : .left
                 }
             }
         }
+    }
+
+    /// Two mirror or bumper kits start as Left and Right so each side can be controlled.
+    private func splitPairIfNeeded(_ zone: ZoneKind) {
+        guard zone == .mirrors || zone == .bumper else { return }
+        let indexes = controllers.indices.filter { controllers[$0].zone == zone }
+        if indexes.count < 2 {
+            for index in indexes { controllers[index].side = .both }
+            return
+        }
+        guard indexes.count == 2 else { return }
+        let sides = Set(indexes.map { controllers[$0].side })
+        guard !(sides.contains(.left) && sides.contains(.right)) else { return }
+        controllers[indexes[0]].side = .left
+        controllers[indexes[1]].side = .right
     }
 
     func controllers(in zone: ZoneKind) -> [PairedController] {
@@ -978,6 +1004,8 @@ final class GarageStore: ObservableObject {
         stopPath()
         settings.car = car
         controllers = garageByCar[car] ?? []
+        splitPairIfNeeded(.mirrors)
+        splitPairIfNeeded(.bumper)
         if let zone = target.zone, !car.kitZones.contains(zone), zone != .custom {
             target = .all
         }
@@ -1415,6 +1443,8 @@ final class GarageStore: ObservableObject {
             }
             garageByCar = loaded
             controllers = garageByCar[settings.car] ?? []
+            splitPairIfNeeded(.mirrors)
+            splitPairIfNeeded(.bumper)
             return
         }
 
@@ -1425,6 +1455,8 @@ final class GarageStore: ObservableObject {
         let list = rows.map(\.controller)
         garageByCar[settings.car] = list
         controllers = list
+        splitPairIfNeeded(.mirrors)
+        splitPairIfNeeded(.bumper)
         persist()
     }
 
