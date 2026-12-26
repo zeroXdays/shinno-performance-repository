@@ -209,6 +209,14 @@ struct LightTargetPicker: View {
                             garage.target = .side(zone, .right)
                         }
                     }
+                    HStack(spacing: 6) {
+                        targetChip("Test Left", selected: false) {
+                            garage.identifySide(zone, side: .left)
+                        }
+                        targetChip("Test Right", selected: false) {
+                            garage.identifySide(zone, side: .right)
+                        }
+                    }
                 } else {
                     Text("One controller runs both sides here. Add a second kit to change Left and Right separately.")
                         .font(.system(size: 12))
@@ -1355,6 +1363,18 @@ struct DevicesScreen: View {
                 Text(sideHelp(controller, peers: peers.count))
                     .font(.system(size: 12))
                     .foregroundStyle(Color.white.opacity(0.55))
+                if peers.count >= 2, garage.hasSplitSides(controller.zone) {
+                    HStack(spacing: 8) {
+                        Button("Test Left") { garage.identifySide(controller.zone, side: .left) }
+                        Button("Test Right") { garage.identifySide(controller.zone, side: .right) }
+                        Button("Swap sides") { garage.swapSides(controller.zone) }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.06), in: Capsule())
+                }
             }
 
             HStack(spacing: 8) {

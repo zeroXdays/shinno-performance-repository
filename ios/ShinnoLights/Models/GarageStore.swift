@@ -524,7 +524,17 @@ struct PairedController: Identifiable, Equatable {
 final class GarageStore: ObservableObject {
     @Published var controllers: [PairedController] = []
     @Published var target: ControlTarget = .all
-    @Published var lastError: String?
+    @Published var lastError: String? {
+        didSet {
+            errorClear?.cancel()
+            guard let message = lastError else { return }
+            errorClear = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if lastError == message { lastError = nil }
+            }
+        }
+    }
+    private var errorClear: Task<Void, Never>?
     @Published var settings = AppSettings()
     @Published var activePathId: String?
     @Published var activePathZones: [ZoneKind] = []
@@ -1188,7 +1198,8 @@ final class GarageStore: ObservableObject {
     private func applyPathStep(_ path: ZonePath) {
         let hot = path.steps[pathStepIndex % max(path.steps.count, 1)]
         activePathZones = hot
-        let sideHot = path.sideSteps.isEmpty ? [] : path.sideSteps[pathStepIndex % path.sideSteps.count]
+        let usesSides = !path.sideSteps.isEmpty
+        let sideHot = usesSides ? path.sideSteps[pathStepIndex % path.sideSteps.count] : []
         let color = controllers.first(where: { hot.contains($0.zone) })?.color
             ?? controllers.first?.color
             ?? RGB(r: 196, g: 18, b: 32)
@@ -1196,7 +1207,7 @@ final class GarageStore: ObservableObject {
             let id = controllers[index].id
             guard let peripheral = hub.peripheral(id: id) else { continue }
             let lit: Bool = {
-                if !sideHot.isEmpty {
+                if usesSides {
                     return sideHot.contains { beat in
                         guard beat.zone == controllers[index].zone else { return false }
                         if beat.side == .center || beat.side == .both { return true }
@@ -1233,12 +1244,76 @@ final class GarageStore: ObservableObject {
         }
     }
 
+    /// Lights one side white and turns the other side of that zone off, then restores the previous look.
+    func identifySide(_ zone: ZoneKind, side: KitSide) {
+        stopPath()
+        let snapshot = controllers
+        for index in controllers.indices where controllers[index].zone == zone {
+            let id = controllers[index].id
+            guard let peripheral = hub.peripheral(id: id) else { continue }
+            let match = controllers[index].side == side
+            let name = controllers[index].advertisedName
+            if match {
+                controllers[index].power = true
+                controllers[index].effectId = nil
+                writeFrames(to: peripheral, advertisedName: name) { model in
+                    solidColorFrames(model: model, rgb: RGB(r: 255, g: 255, b: 255), brightness: 100)
+                }
+            } else {
+                controllers[index].power = false
+                writeFrames(to: peripheral, advertisedName: name) { model in
+                    [ElkProtocol.power(model, on: false)]
+                }
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            for saved in snapshot {
+                guard let index = controllers.firstIndex(where: { $0.id == saved.id }),
+                      let peripheral = hub.peripheral(id: saved.id)
+                else { continue }
+                controllers[index].power = saved.power
+                controllers[index].color = saved.color
+                controllers[index].brightness = saved.brightness
+                controllers[index].effectId = saved.effectId
+                let name = saved.advertisedName
+                if !saved.power {
+                    writeFrames(to: peripheral, advertisedName: name) { model in
+                        [ElkProtocol.power(model, on: false)]
+                    }
+                } else if let effect = saved.effectId {
+                    writeFrames(to: peripheral, advertisedName: name) { model in
+                        [
+                            ElkProtocol.power(model, on: true),
+                            ElkProtocol.effect(model, id: effect),
+                            ElkProtocol.speed(model, percent: saved.effectSpeed),
+                        ]
+                    }
+                } else {
+                    writeFrames(to: peripheral, advertisedName: name) { model in
+                        solidColorFrames(model: model, rgb: saved.color, brightness: saved.brightness)
+                    }
+                }
+            }
+        }
+    }
+
+    func swapSides(_ zone: ZoneKind) {
+        for index in controllers.indices where controllers[index].zone == zone {
+            if controllers[index].side == .left {
+                controllers[index].side = .right
+            } else if controllers[index].side == .right {
+                controllers[index].side = .left
+            }
+        }
+    }
+
     func setEffectSpeed(_ percent: Int) {
         let clamped = min(100, max(0, percent))
         mutate { controller, peripheral, _ in
             controller.effectSpeed = clamped
             writeFrames(to: peripheral, advertisedName: controller.advertisedName) { model in
-                [ElkProtocol.speed(model, percent: percent)]
+                [ElkProtocol.speed(model, percent: clamped)]
             }
         }
     }

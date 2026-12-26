@@ -135,6 +135,98 @@ enum ZonePaths {
             ],
             requiresSplitSides: true
         ),
+        .init(
+            id: "crisscross",
+            name: "Crisscross",
+            blurb: "Left mirror with right bumper, then the opposite corners",
+            steps: [[.mirrors, .bumper], [.mirrors, .bumper]],
+            restOff: true,
+            swatch: RGB(r: 255, g: 80, b: 160),
+            sideSteps: [
+                [
+                    PathSideStep(zone: .mirrors, side: .left),
+                    PathSideStep(zone: .bumper, side: .right),
+                ],
+                [
+                    PathSideStep(zone: .mirrors, side: .right),
+                    PathSideStep(zone: .bumper, side: .left),
+                ],
+            ],
+            requiresSplitSides: true
+        ),
+        .init(
+            id: "zipper",
+            name: "Zipper",
+            blurb: "Alternating corners around the car",
+            steps: [[.mirrors], [.bumper], [.mirrors], [.bumper]],
+            restOff: true,
+            swatch: RGB(r: 40, g: 210, b: 255),
+            sideSteps: [
+                [PathSideStep(zone: .mirrors, side: .left)],
+                [PathSideStep(zone: .bumper, side: .right)],
+                [PathSideStep(zone: .mirrors, side: .right)],
+                [PathSideStep(zone: .bumper, side: .left)],
+            ],
+            requiresSplitSides: true
+        ),
+        .init(
+            id: "orbit",
+            name: "Orbit",
+            blurb: "A chase around both sides and the emblem",
+            steps: [[.mirrors], [.emblem], [.mirrors], [.bumper], [.emblem], [.bumper]],
+            restOff: true,
+            swatch: RGB(r: 255, g: 150, b: 30),
+            sideSteps: [
+                [PathSideStep(zone: .mirrors, side: .left)],
+                [PathSideStep(zone: .emblem, side: .center)],
+                [PathSideStep(zone: .mirrors, side: .right)],
+                [PathSideStep(zone: .bumper, side: .right)],
+                [PathSideStep(zone: .emblem, side: .center)],
+                [PathSideStep(zone: .bumper, side: .left)],
+            ],
+            requiresSplitSides: true
+        ),
+        .init(
+            id: "meet",
+            name: "Meet",
+            blurb: "Both outer sides, then both inner sides, then the emblem",
+            steps: [[.mirrors], [.bumper], [.emblem]],
+            restOff: true,
+            swatch: RGB(r: 150, g: 40, b: 255),
+            sideSteps: [
+                [
+                    PathSideStep(zone: .mirrors, side: .left),
+                    PathSideStep(zone: .mirrors, side: .right),
+                ],
+                [
+                    PathSideStep(zone: .bumper, side: .left),
+                    PathSideStep(zone: .bumper, side: .right),
+                ],
+                [PathSideStep(zone: .emblem, side: .center)],
+            ],
+            requiresSplitSides: true
+        ),
+        .init(
+            id: "blink-pass",
+            name: "Blink pass",
+            blurb: "Left side flashes, then right side flashes",
+            steps: [[.mirrors, .bumper], [.mirrors, .bumper], [.mirrors, .bumper], [.mirrors, .bumper]],
+            restOff: true,
+            swatch: RGB(r: 255, g: 252, b: 245),
+            sideSteps: [
+                [
+                    PathSideStep(zone: .mirrors, side: .left),
+                    PathSideStep(zone: .bumper, side: .left),
+                ],
+                [],
+                [
+                    PathSideStep(zone: .mirrors, side: .right),
+                    PathSideStep(zone: .bumper, side: .right),
+                ],
+                [],
+            ],
+            requiresSplitSides: true
+        ),
     ]
 
     static func named(_ id: String) -> ZonePath? {
@@ -151,7 +243,6 @@ enum ZonePaths {
             guard !steps.isEmpty else { return nil }
             let sideSteps = path.sideSteps
                 .map { step in step.filter { allowed.contains($0.zone) } }
-                .filter { !$0.isEmpty }
             return ZonePath(
                 id: path.id,
                 name: path.name,
@@ -178,18 +269,18 @@ enum ZonePaths {
             let sides = Set(controllers.filter { $0.zone == zone }.map(\.side))
             return sides.contains(.left) && sides.contains(.right)
         })
-        let sideSteps = path.sideSteps.compactMap { step -> [PathSideStep]? in
-            let kept = step.filter { beat in
+        let sideSteps = path.sideSteps.map { step in
+            step.filter { beat in
                 guard zones.contains(beat.zone) else { return false }
                 if beat.side == .left || beat.side == .right {
                     return splitZones.contains(beat.zone)
                 }
                 return true
             }
-            return kept.isEmpty ? nil : kept
         }
+        let litSideBeats = sideSteps.filter { !$0.isEmpty }.count
 
-        let useSides = path.requiresSplitSides && sideSteps.count >= 2
+        let useSides = path.requiresSplitSides && litSideBeats >= 1 && !splitZones.isEmpty
         let steps = useSides ? sideSteps.map { beat in Array(Set(beat.map(\.zone))) } : zoneSteps
         guard steps.contains(where: { !$0.isEmpty }) else { return nil }
         return ZonePath(
