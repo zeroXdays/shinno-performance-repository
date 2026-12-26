@@ -210,7 +210,7 @@ struct LightTargetPicker: View {
                         }
                     }
                 } else {
-                    Text("One controller runs both sides here. Add a second kit to change Left and Right separately.")
+                    Text("One kit runs both sides.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.5))
                 }
@@ -684,19 +684,6 @@ struct ModesScreen: View {
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
                     .padding(.horizontal, 16)
 
-                if pathsEnabled, browser == .paths, query.isEmpty {
-                    Text("Paths use the kits you have. A missing zone is skipped, and a side chase still runs on split mirrors or bumper.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                        .padding(.horizontal, 16)
-                    if !garage.crossfireReady {
-                        Text("Left and Right need two kits on the same zone. Until then, side paths run across the zones you have.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.white.opacity(0.55))
-                            .padding(.horizontal, 16)
-                    }
-                }
-
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         if pathsEnabled {
@@ -966,9 +953,7 @@ struct FirstRunSetupView: View {
                 .foregroundStyle(Color.white.opacity(0.55))
             Text(step == 0 ? "Which car is this?" : "Which kits do you have?")
                 .font(.system(size: 28, weight: .bold))
-            Text(step == 0
-                 ? "Scan only lists the lighting kits that car can control."
-                 : "Scan will look for these kits and place each one as you add it.")
+            Text(step == 0 ? "Scan uses this car’s kits." : "Scan looks for the kits you pick.")
                 .font(.system(size: 14))
                 .foregroundStyle(Color.white.opacity(0.6))
 
@@ -1403,11 +1388,11 @@ struct DevicesScreen: View {
 
     private func sideHelp(_ controller: PairedController, peers: Int) -> String {
         if peers < 2 {
-            return "One controller runs both sides. Add a second controller to pick Left or Right, then change each side on Color and Modes."
+            return "One kit runs both sides."
         }
-        if controller.side == .left { return "This kit is the left side. Keep the other on Right." }
-        if controller.side == .right { return "This kit is the right side. Keep the other on Left." }
-        return "Both controllers can share a side, or split Left and Right."
+        if controller.side == .left { return "Left" }
+        if controller.side == .right { return "Right" }
+        return "Both sides"
     }
 }
 

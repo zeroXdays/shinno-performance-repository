@@ -11,16 +11,16 @@ enum LegalCopy {
 
     static let howToTitle = "How to use Shinno Sync"
     static let howToBody = """
-    1. On first launch, pick the car and the Shinno kits you have, or tap Skip. Scan then looks for those kits and places each one as you add it. Power the lighting devices that shipped with your Shinno RGB kits.
-    2. Turn Bluetooth on. Shinno Sync scans continuously while Bluetooth is on and lists nearby devices on Scan.
-    3. Open Scan and tap Add on each device. Allow Bluetooth the first time iOS asks.
-    4. After that, Shinno Sync reconnects saved devices when they power on and restores the last color and mode. You do not rescan every time.
-    5. Color and Modes change the selection shown under Changing: all lights, one zone, or Left or Right after that zone has two kits. Drag the hex wheel, tap a swatch, or type a hex value. Modes run the lighting animations. Type a speed or drag the slider. Speed 0 is slow, 100 is fast. Paths skip kits that are not added. Left to right and similar paths start on one side and run to the other when that zone has two kits.
-    6. On Q50, mirrors and bumper can stay on both sides with one kit, or split Left and Right after a second kit is added. The emblem stays Center.
-    7. Switch cars in Garage. Each car keeps its own saved kits.
-    8. Speed Drive is off until you turn it on in Settings. It reads phone speed and changes only the levers you allow. An empty queue stays a solid color, one animation holds, and a queue loops only when it has more than one step. Speed Drive starts the animation directly, without a solid-color flash between steps. Touching Color or Modes takes over until the speed band changes.
-    9. Day schedule is off until you turn it on in Settings. Add as many times as you want. Each time can set power, brightness, color, animation, and speed for every light. Speed Drive takes over while the car is moving. Speed Drive bands are also yours to add, rename, and remove.
-    10. Remove a device anytime from Devices.
+    1. On first launch, pick the car and kits, or tap Skip. Then power the lights and add them on Scan.
+    2. Turn Bluetooth on. Scan lists nearby kits while the app is open.
+    3. Tap Add on each device. Allow Bluetooth when iOS asks.
+    4. Saved devices reconnect and restore the last color and mode.
+    5. Color and Modes change All, one zone, or Left or Right. Type a color or speed, or use the wheel and slider.
+    6. On Q50, a second mirror or bumper kit can be set to Left or Right. The emblem stays Center. Test device flashes one kit so you can see which light it is.
+    7. Switch cars in Garage. Each car keeps its own kits.
+    8. Speed Drive follows phone speed. An empty queue stays solid, one animation holds, and two or more steps loop. Color or Modes takes over until the band changes.
+    9. Day schedule changes the lights at the times you add. Speed Drive takes over while the car is moving.
+    10. Remove a device from Devices. Test device flashes that kit.
 
     This iPhone app talks to the hardware over Bluetooth. Lights must be used in a way that is legal and safe for driving.
     """

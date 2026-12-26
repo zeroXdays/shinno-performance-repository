@@ -398,17 +398,13 @@ struct KitPlan: Codable, Equatable {
     }
 
     func scanHint(for car: CarKind) -> String {
-        if zones.isEmpty {
-            return car == .g37
-                ? "Power the G37 emblem. It shows up as LED-DMX or ELK-BLEDDM."
-                : "Power the Shinno kits and stand near the car. Q50 kits show up as ELK or MELK."
-        }
         if car == .g37 {
-            return "Power the G37 emblem. It shows up as LED-DMX or ELK-BLEDDM."
+            return "Power the G37 emblem."
         }
-        let names = zones.map(\.title).joined(separator: ", ")
-        let split = splitZones.isEmpty ? "" : " Left and Right kits are separate for \(splitZones.map(\.title).joined(separator: " and "))."
-        return "Power the Q50 kits you selected\(names.isEmpty ? "" : ": \(names)"). They show up as ELK or MELK.\(split)"
+        if zones.isEmpty {
+            return "Power the Q50 kits."
+        }
+        return "Power \(zones.map(\.title).joined(separator: ", "))."
     }
 }
 
@@ -840,14 +836,6 @@ final class GarageStore: ObservableObject {
     func pathAvailabilityNote(_ path: ZonePath) -> String? {
         guard let adapted = ZonePaths.adapted(path, controllers: controllers) else {
             return controllers.isEmpty ? "Add kits on Scan" : "No paired kit for this path"
-        }
-        if path.requiresSplitSides, adapted.sideSteps.isEmpty {
-            return "Runs on the kits you have"
-        }
-        let wanted = Set(path.steps.flatMap { $0 })
-        let have = Set(controllers.map(\.zone))
-        if !wanted.isSubset(of: have) {
-            return "Skips kits that are not added"
         }
         return nil
     }

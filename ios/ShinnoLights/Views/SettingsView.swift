@@ -28,27 +28,22 @@ struct SettingsView: View {
                     VStack(spacing: 0) {
                         toggleRow(
                             "Use phone speed",
-                            "Reads GPS speed and applies the matching band. Touching Color or Modes takes over until the band changes.",
+                            "Color or Modes takes over until the speed band changes.",
                             isOn: $garage.settings.speedDrive
                         )
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text("Can change")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
-                            Text("Queues needs Animations. A queue loops only when it has more than one step.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.45))
                             FlowLeverRow(config: $garage.settings.speedDriveConfig)
                         }
-                        .padding(14)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Speed bands")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
-                            Text("One example is included. Change its name, range, speeds, color, and queue, then add more speeds yourself.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.45))
                             ForEach(garage.settings.speedDriveConfig.bands) { band in
                                 HStack(alignment: .top, spacing: 8) {
                                     Button {
@@ -84,7 +79,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         toggleRow(
                             "Change with the time of day",
-                            "One example time is included. Change its time, speeds, color, and look, then add more times yourself. Speed Drive takes over while the car is moving.",
+                            "Edit the example, then add more times.",
                             isOn: $garage.settings.daySchedule.enabled
                         )
                         ForEach($garage.settings.daySchedule.periods) { $period in
@@ -118,12 +113,12 @@ struct SettingsView: View {
                     VStack(spacing: 0) {
                         toggleRow(
                             "Auto-reconnect",
-                            "When a saved device powers on, link again and restore the last color and mode.",
+                            "Reconnect and restore the last look.",
                             isOn: $garage.settings.autoConnect
                         )
                         toggleRow(
                             "Remember devices",
-                            "Keep names and colors, and reconnect those devices the next time they are on.",
+                            "Keep saved kits for next time.",
                             isOn: $garage.settings.rememberDevices
                         )
                     }
@@ -314,8 +309,8 @@ private struct FlowLeverRow: View {
     @Binding var config: SpeedDriveConfig
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 4)], alignment: .leading, spacing: 4) {
                 ForEach(SpeedLever.allCases) { lever in
                     let on = config.levers.contains(lever)
                     Button {
@@ -325,8 +320,8 @@ private struct FlowLeverRow: View {
                     } label: {
                         Text(lever.title)
                             .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
                             .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
                             .background(on ? shinnoRed.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
                     }
@@ -360,7 +355,7 @@ struct SpeedBandEditor: View {
                     ))
                     .font(.system(size: 22, weight: .bold))
                 }
-                Text(band.playbackLabel(config: garage.settings.speedDriveConfig) + ". Speed Drive applies only the levers that are on. A queue loops after the second step.")
+                Text(band.playbackLabel(config: garage.settings.speedDriveConfig))
                     .font(.system(size: 13))
                     .foregroundStyle(Color.white.opacity(0.55))
 
@@ -460,11 +455,7 @@ struct SpeedBandEditor: View {
                     }
                     .font(.system(size: 14, weight: .semibold))
                     if band.maxMph == nil {
-                        Text("No end speed. This band stays on at \(Int(band.minMph)) mph and above.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.white.opacity(0.45))
-                    } else {
-                        Text("A typed edge moves the next band with it, so the ranges cannot overlap.")
+                        Text("\(Int(band.minMph)) mph and above")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.white.opacity(0.45))
                     }
@@ -635,19 +626,19 @@ struct SpeedBandEditor: View {
 
     private var queueHint: String {
         if !garage.settings.speedDriveConfig.playsAnimations {
-            return "Animations is off, so this band stays on its solid color."
+            return "Solid color"
         }
         if band.queue.isEmpty {
-            return "No steps. This band holds a solid color."
+            return "Solid color"
         }
         if band.queue.count == 1 {
-            return "One step holds for as long as this band is active. Add a second step to loop."
+            return "Holds this step"
         }
         if garage.settings.speedDriveConfig.loopsQueues {
             let total = band.queue.reduce(0) { $0 + $1.seconds }
-            return "Loops \(band.queue.count) steps, \(total)s per cycle, until the speed band changes."
+            return "Loops \(band.queue.count) steps · \(total)s"
         }
-        return "Queues is off, so this band holds the first step."
+        return "Holds the first step"
     }
 
     private func update(_ body: (inout SpeedBand) -> Void) {
