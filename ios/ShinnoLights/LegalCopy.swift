@@ -18,8 +18,8 @@ enum LegalCopy {
     5. Color and Modes change All, one zone, or Left or Right. Type a color or speed, or use the wheel and slider.
     6. On Q50, a second mirror or bumper kit can be set to Left or Right. The emblem stays Center. Test device flashes one kit so you can see which light it is.
     7. Switch cars in Garage. Each car keeps its own kits.
-    8. Speed Drive follows phone speed. An empty queue stays solid, one animation holds, and two or more steps loop. Color or Modes takes over until the band changes.
-    9. Day schedule changes the lights at the times you add. Speed Drive takes over while the car is moving.
+    8. Speed Drive follows phone speed, including while the app is in the background during a drive. An empty queue stays solid, one animation holds, and two or more steps loop. Color or Modes takes over until the band changes.
+    9. Day schedule changes the lights at the times you add. While Speed Drive is keeping the app running in the background, the schedule still applies when the car is stopped. Speed Drive takes over while the car is moving.
     10. Remove a device from Devices. Test device flashes that kit.
 
     This iPhone app talks to the hardware over Bluetooth. Lights must be used in a way that is legal and safe for driving.
@@ -33,7 +33,7 @@ enum LegalCopy {
     Shinno Sync is a Bluetooth controller for Shinno RGB lighting kits for Q50 and G37 — emblem, mirrors, and bumper. It finds nearby lighting devices and sends color, brightness, power, and mode commands over Bluetooth Low Energy. There is no account and no in-app shop. Shin No Performance LLC is not affiliated with the vehicle manufacturer.
 
     Information stored on this iPhone
-    Pairing names, Bluetooth identifiers of devices you add, zones you assign, last color, brightness, power, mode, and app settings stay in on-device storage (UserDefaults). This information is used only to run the garage on this phone. We do not upload it. We do not create an account. We do not sell information. We do not use analytics, advertising, or tracking SDKs. Speed Drive can read GPS speed on this iPhone when you turn it on. Speed is used only to change the lights and is not uploaded. We do not sell location or use it for ads.
+    Pairing names, Bluetooth identifiers of devices you add, zones you assign, last color, brightness, power, mode, and app settings stay in on-device storage (UserDefaults). This information is used only to run the garage on this phone. We do not upload it. We do not create an account. We do not sell information. We do not use analytics, advertising, or tracking SDKs. Speed Drive can read GPS speed on this iPhone when you turn it on, including while the app is in the background during a drive. Speed is used only to change the lights and is not uploaded. We do not sell location or use it for ads.
 
     Bluetooth
     Bluetooth is used only to discover, connect to, and control the lighting devices that ship with Shinno kits. We do not use Bluetooth to track you.

@@ -118,7 +118,14 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                SpeedDriveMonitor.shared.sync(garage: garage)
                 DayScheduleMonitor.shared.sync(garage: garage)
+            } else {
+                SpeedDriveMonitor.shared.continueInBackground(garage: garage)
+                DayScheduleMonitor.shared.refresh()
+                if garage.settings.autoConnect {
+                    garage.restoreConnections()
+                }
             }
         }
     }
@@ -1536,6 +1543,9 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.activityType = .automotiveNavigation
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.distanceFilter = kCLDistanceFilterNone
     }
 
     func noteManualChange() {
@@ -1545,11 +1555,18 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
         statusLine = "Speed Drive · manual"
     }
 
+    /// Resume speed updates without restarting the current band.
+    func continueInBackground(garage: GarageStore) {
+        self.garage = garage
+        guard garage.settings.speedDrive else { return }
+        startDriveUpdates()
+    }
+
     func sync(garage: GarageStore) {
         self.garage = garage
         if garage.settings.speedDrive {
             manager.requestWhenInUseAuthorization()
-            manager.startUpdatingLocation()
+            startDriveUpdates()
             if manualHold {
                 statusLine = "Speed Drive · manual"
             } else if lastBand.isEmpty {
@@ -1562,6 +1579,8 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
                 startBand(band)
             }
         } else {
+            manager.allowsBackgroundLocationUpdates = false
+            manager.showsBackgroundLocationIndicator = false
             manager.stopUpdatingLocation()
             queueTask?.cancel()
             queueTask = nil
@@ -1573,12 +1592,29 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
         }
     }
 
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            guard self.garage?.settings.speedDrive == true else { return }
+            self.startDriveUpdates()
+        }
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let speed = locations.last?.speed, speed >= 0 else { return }
         let mph = speed * 2.23694
         Task { @MainActor in
             self.apply(mph: mph)
+            DayScheduleMonitor.shared.refresh()
         }
+    }
+
+    /// Keeps speed updates coming after the app leaves the screen, so a drive can continue with the phone locked.
+    private func startDriveUpdates() {
+        let status = manager.authorizationStatus
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = true
+        manager.startUpdatingLocation()
     }
 
     private func apply(mph: Double) {
@@ -1731,6 +1767,10 @@ final class DayScheduleMonitor: ObservableObject {
                 self?.applyIfNeeded()
             }
         }
+    }
+
+    func refresh() {
+        applyIfNeeded()
     }
 
     private func applyIfNeeded() {

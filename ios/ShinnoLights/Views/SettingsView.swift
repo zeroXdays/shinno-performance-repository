@@ -28,7 +28,7 @@ struct SettingsView: View {
                     VStack(spacing: 0) {
                         toggleRow(
                             "Use phone speed",
-                            "Color or Modes takes over until the speed band changes.",
+                            "Keeps following speed if you leave the app during a drive.",
                             isOn: $garage.settings.speedDrive
                         )
                         VStack(alignment: .leading, spacing: 6) {

@@ -15,12 +15,18 @@ struct ShinnoLightsApp: App {
             .tint(Color(red: 0.88, green: 0.02, blue: 0))
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, !garage.needsSetup {
+            guard !garage.needsSetup else { return }
+            if phase == .active {
                 garage.hub.requestBluetoothAccess()
                 garage.hub.startScan()
-                if garage.settings.autoConnect {
-                    garage.restoreConnections()
-                }
+                SpeedDriveMonitor.shared.sync(garage: garage)
+                DayScheduleMonitor.shared.sync(garage: garage)
+            } else {
+                SpeedDriveMonitor.shared.continueInBackground(garage: garage)
+                DayScheduleMonitor.shared.refresh()
+            }
+            if garage.settings.autoConnect {
+                garage.restoreConnections()
             }
         }
     }
