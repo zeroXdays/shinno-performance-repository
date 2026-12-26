@@ -78,6 +78,12 @@ struct ContentView: View {
 
             ShinnoTabBar(tab: $tab)
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { dismissKeyboard() }
+            }
+        }
         .preferredColorScheme(.dark)
         .fullScreenCover(item: $overlay) { screen in
             switch screen {
@@ -151,12 +157,6 @@ struct TypedNumberField: View {
         .onChange(of: focused) { _, isFocused in
             if !isFocused { commit() }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focused = false }
-            }
-        }
     }
 
     private func commit() {
@@ -165,6 +165,10 @@ struct TypedNumberField: View {
         draft = "\(clamped)"
         if clamped != value { onCommit(clamped) }
     }
+}
+
+private func dismissKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 @MainActor

@@ -205,6 +205,14 @@ struct SettingsView: View {
                         .environmentObject(garage)
                 }
             }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -768,6 +776,7 @@ private struct DayPeriodEditor: View {
             HStack {
                 TextField("Time name", text: $period.name)
                     .font(.system(size: 15, weight: .semibold))
+                    .submitLabel(.done)
                 Spacer()
                 DatePicker("Starts", selection: timeBinding, displayedComponents: .hourAndMinute)
                     .labelsHidden()
