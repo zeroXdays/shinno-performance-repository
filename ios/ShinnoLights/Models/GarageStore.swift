@@ -574,6 +574,7 @@ final class GarageStore: ObservableObject {
     /// Kits the owner disconnected by hand. Auto-reconnect leaves these alone until Connect.
     private var heldDisconnected: Set<UUID> = []
     private var lastAutoConnect = true
+    private var linking: Set<UUID> = []
 
     init() {
         loadSettings()
@@ -609,6 +610,9 @@ final class GarageStore: ObservableObject {
             .sink { [weak self] list in
                 guard let self else { return }
                 Task { await self.adopt(list) }
+                if self.settings.autoConnect {
+                    self.restoreConnections()
+                }
             }
             .store(in: &bag)
         $controllers
@@ -738,7 +742,49 @@ final class GarageStore: ObservableObject {
         guard settings.autoConnect else { return }
         let ids = controllers.map(\.id).filter { !heldDisconnected.contains($0) }
         hub.restore(ids)
+        for id in ids {
+            Task { await linkSaved(id, reportError: false) }
+        }
         markReadyConnections()
+    }
+
+    /// Same lookup and connect path as the Devices Connect button.
+    private func linkSaved(_ id: UUID, reportError: Bool) async {
+        guard !heldDisconnected.contains(id) else { return }
+        while linking.contains(id) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        hub.startScan()
+        guard let peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id }) else {
+            if reportError {
+                lastError = "That device is not nearby. Power it and wait for Scan to find it."
+            }
+            return
+        }
+        if peripheral.state == .connected, !hub.writableUUIDs(for: id).isEmpty {
+            if let index = controllers.firstIndex(where: { $0.id == id }) {
+                controllers[index].connected = true
+            }
+            return
+        }
+        linking.insert(id)
+        defer { linking.remove(id) }
+        do {
+            try await hub.connect(peripheral)
+            if let index = controllers.firstIndex(where: { $0.id == id }) {
+                controllers[index].connected = true
+            }
+            if reportError { lastError = nil }
+        } catch {
+            if reportError { lastError = error.localizedDescription }
+        }
+    }
+
+    private func linkCurrentTarget() async {
+        let ids = controllers.filter { matchesTarget($0) }.map(\.id)
+        for id in ids {
+            await linkSaved(id, reportError: false)
+        }
     }
 
     /// If Bluetooth already finished discovery, show the kit as connected even when the callback was missed.
@@ -792,20 +838,7 @@ final class GarageStore: ObservableObject {
 
     func connect(_ id: UUID) async {
         heldDisconnected.remove(id)
-        hub.startScan()
-        guard let peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id }) else {
-            lastError = "That device is not nearby. Power it and wait for Scan to find it."
-            return
-        }
-        do {
-            try await hub.connect(peripheral)
-            if let index = controllers.firstIndex(where: { $0.id == id }) {
-                controllers[index].connected = true
-            }
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
-        }
+        await linkSaved(id, reportError: true)
     }
 
     func disconnect(_ id: UUID) {
@@ -1073,6 +1106,13 @@ final class GarageStore: ObservableObject {
     }
 
     func setPower(_ on: Bool) {
+        Task {
+            await linkCurrentTarget()
+            applyPower(on)
+        }
+    }
+
+    private func applyPower(_ on: Bool) {
         mutate { controller, peripheral, _ in
             controller.power = on
             if !on { controller.effectId = nil }
@@ -1104,6 +1144,14 @@ final class GarageStore: ObservableObject {
                 controllers[index].effectId = nil
             }
         case .commit:
+            Task {
+                await linkCurrentTarget()
+                commitColor(rgb)
+            }
+        }
+    }
+
+    private func commitColor(_ rgb: RGB) {
             mutate { controller, peripheral, _ in
                 // Capture kit state before we clear effectId — re-sending power / pattern
                 // Off on every hex release makes G37 flash Dreaming / Flow for a beat.
@@ -1123,7 +1171,6 @@ final class GarageStore: ObservableObject {
                     )
                 }
             }
-        }
     }
 
     func matchesTarget(_ controller: PairedController) -> Bool {
@@ -1141,6 +1188,13 @@ final class GarageStore: ObservableObject {
     }
 
     func setBrightness(_ percent: Int) {
+        Task {
+            await linkCurrentTarget()
+            applyBrightness(percent)
+        }
+    }
+
+    private func applyBrightness(_ percent: Int) {
         mutate { controller, peripheral, _ in
             controller.brightness = percent
             let color = controller.color
@@ -1191,6 +1245,16 @@ final class GarageStore: ObservableObject {
     }
 
     func setEffect(_ id: Int) {
+        Task {
+            let previous = target
+            if activePathId != nil { target = .all }
+            await linkCurrentTarget()
+            target = previous
+            applyEffect(id)
+        }
+    }
+
+    private func applyEffect(_ id: Int) {
         // A path owns every kit. Choosing a mode replaces that path on the whole car.
         let replacingPath = activePathId != nil
         let previous = target
