@@ -63,6 +63,20 @@ struct SettingsView: View {
                     .background(cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
+                    sectionLabel("Day schedule")
+                    VStack(alignment: .leading, spacing: 0) {
+                        toggleRow(
+                            "Change with the time of day",
+                            "Applies the look for the current time to every light. Speed Drive takes over while the car is moving. Touching Color or Modes holds until the next time change.",
+                            isOn: $garage.settings.daySchedule.enabled
+                        )
+                        ForEach($garage.settings.daySchedule.periods) { $period in
+                            DayPeriodEditor(period: $period)
+                        }
+                    }
+                    .background(cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+
                     sectionLabel("Bluetooth")
                     VStack(spacing: 0) {
                         toggleRow(
@@ -371,6 +385,21 @@ struct SpeedBandEditor: View {
                         in: 0...100
                     )
                     .tint(.white)
+                    HStack {
+                        Text("Animation speed")
+                        Spacer()
+                        Text("\(band.effectSpeed)")
+                            .foregroundStyle(Color.white.opacity(0.55))
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    Slider(
+                        value: Binding(
+                            get: { Double(band.effectSpeed) },
+                            set: { value in update { $0.effectSpeed = Int(value.rounded()) } }
+                        ),
+                        in: 0...100
+                    )
+                    .tint(.white)
                 }
 
                 editorCard("Speed range") {
@@ -647,6 +676,110 @@ struct SpeedBandEditor: View {
         ("Green", RGB(r: 46, g: 204, b: 113)),
         ("Pink", RGB(r: 255, g: 79, b: 163)),
         ("Blue", RGB(r: 47, g: 107, b: 255)),
+    ]
+}
+
+private struct DayPeriodEditor: View {
+    @EnvironmentObject var garage: GarageStore
+    @Binding var period: DayPeriod
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(period.name)
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                DatePicker("Starts", selection: timeBinding, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+            }
+            Toggle("Lights on", isOn: $period.power)
+                .font(.system(size: 14, weight: .semibold))
+                .tint(shinnoRed)
+            if period.power {
+                HStack {
+                    Text("Brightness")
+                    Spacer()
+                    Text("\(period.brightness)%")
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                Slider(
+                    value: Binding(
+                        get: { Double(period.brightness) },
+                        set: { period.brightness = Int($0.rounded()) }
+                    ),
+                    in: 1...100
+                )
+                .tint(.white)
+                HStack(spacing: 8) {
+                    ForEach(Self.colors, id: \.name) { item in
+                        Button {
+                            period.color = item.rgb
+                            period.colorName = item.name
+                        } label: {
+                            Circle()
+                                .fill(item.rgb.color)
+                                .frame(width: 24, height: 24)
+                                .overlay(Circle().stroke(period.colorName == item.name ? Color.white : Color.clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Picker("Look", selection: Binding(
+                    get: { period.effectName ?? "" },
+                    set: { period.effectName = $0.isEmpty ? nil : $0 }
+                )) {
+                    Text("Solid color").tag("")
+                    ForEach(EffectsCatalog.effects(for: garage.settings.car)) { effect in
+                        Text(effect.name).tag(effect.name)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(.white)
+                HStack {
+                    Text("Animation speed")
+                    Spacer()
+                    Text("\(period.effectSpeed)")
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                Slider(
+                    value: Binding(
+                        get: { Double(period.effectSpeed) },
+                        set: { period.effectSpeed = Int($0.rounded()) }
+                    ),
+                    in: 0...100
+                )
+                .tint(.white)
+            }
+        }
+        .padding(14)
+    }
+
+    private var timeBinding: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(
+                    bySettingHour: period.startMinute / 60,
+                    minute: period.startMinute % 60,
+                    second: 0,
+                    of: Date()
+                ) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                period.startMinute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            }
+        )
+    }
+
+    private static let colors: [(name: String, rgb: RGB)] = [
+        ("Red", RGB(r: 196, g: 18, b: 32)),
+        ("White", RGB(r: 255, g: 252, b: 245)),
+        ("Ice", RGB(r: 40, g: 210, b: 255)),
+        ("Amber", RGB(r: 255, g: 150, b: 30)),
+        ("Violet", RGB(r: 150, g: 40, b: 255)),
+        ("Green", RGB(r: 46, g: 204, b: 113)),
     ]
 }
 

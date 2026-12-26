@@ -15,11 +15,12 @@ enum LegalCopy {
     2. Turn Bluetooth on. Shinno Sync scans continuously while Bluetooth is on and lists nearby devices on Scan.
     3. Open Scan and tap Add on each device. Allow Bluetooth the first time iOS asks.
     4. After that, Shinno Sync reconnects saved devices when they power on and restores the last color and mode. You do not rescan every time.
-    5. Color sets a solid RGB for all lights or one zone. Drag the hex wheel, tap a swatch, or type a hex value. Modes run the lighting animations. Speed 0 is slow, 100 is fast.
+    5. Color and Modes change the selection shown under Changing: all lights, one zone, or Left or Right after that zone has two kits. Drag the hex wheel, tap a swatch, or type a hex value. Modes run the lighting animations. Speed 0 is slow, 100 is fast.
     6. On Q50, mirrors and bumper can stay on both sides with one kit, or split Left and Right after a second kit is added. The emblem stays Center.
     7. Switch cars in Garage. Each car keeps its own saved kits.
-    8. Speed Drive is off until you turn it on in Settings. It reads phone speed and changes only the levers you allow. An empty queue stays a solid color, one animation holds, and a queue loops only when it has more than one step. Touching Color or Modes takes over until the speed band changes.
-    9. Remove a device anytime from Devices.
+    8. Speed Drive is off until you turn it on in Settings. It reads phone speed and changes only the levers you allow. An empty queue stays a solid color, one animation holds, and a queue loops only when it has more than one step. Speed Drive starts the animation directly, without a solid-color flash between steps. Touching Color or Modes takes over until the speed band changes.
+    9. Day schedule is off until you turn it on in Settings. Each time of day can set power, brightness, color, animation, and speed for every light. Speed Drive takes over while the car is moving.
+    10. Remove a device anytime from Devices.
 
     This iPhone app talks to the hardware over Bluetooth. Lights must be used in a way that is legal and safe for driving.
     """

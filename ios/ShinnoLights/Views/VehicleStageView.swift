@@ -24,34 +24,36 @@ struct VehicleStageView: View {
 
     private func zoneTile(_ zone: ZoneKind, emblemScale: CGFloat) -> some View {
         let kits = garage.controllers(in: zone)
-        let selected: Bool = {
-            if case .zone(let current) = garage.target { return current == zone }
-            return false
-        }()
+        let selected = garage.target.zone == zone
         let hot = garage.activePathZones.contains(zone)
 
-        return Button {
-            if case .zone(let current) = garage.target, current == zone {
-                garage.target = .all
-            } else {
-                garage.target = .zone(zone)
-            }
-        } label: {
-            VStack(spacing: 8) {
-                if zone == .emblem {
-                    EmblemRing(kits: kits, car: car, scale: emblemScale)
-                } else if zone == .mirrors {
-                    KitPairGlyph(kind: .mirrors, kits: kits)
+        return VStack(spacing: 8) {
+            Button {
+                if garage.target == .zone(zone) {
+                    garage.target = .all
                 } else {
-                    KitPairGlyph(kind: .bumper, kits: kits)
+                    garage.target = .zone(zone)
                 }
-                Text(zone.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(selected || hot ? Color.white : Color.white.opacity(0.72))
-                if zone != .emblem {
-                    sideDots(zone: zone, kits: kits)
+            } label: {
+                VStack(spacing: 8) {
+                    if zone == .emblem {
+                        EmblemRing(kits: kits, car: car, scale: emblemScale)
+                    } else if zone == .mirrors {
+                        KitPairGlyph(kind: .mirrors, kits: kits)
+                    } else {
+                        KitPairGlyph(kind: .bumper, kits: kits)
+                    }
+                    Text(zone.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(selected || hot ? Color.white : Color.white.opacity(0.72))
                 }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(zone.title)
+            if zone != .emblem {
+                sideDots(zone: zone, kits: kits)
+            }
+        }
             .padding(.horizontal, 8)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: car == .g37 ? 168 : 124)
@@ -71,31 +73,40 @@ struct VehicleStageView: View {
                     )
             )
             .shadow(color: selected || hot ? shinnoRed.opacity(0.22) : .clear, radius: 12)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(zone.title)
     }
 
     private func sideDots(zone: ZoneKind, kits: [PairedController]) -> some View {
-        let leftOn = kits.contains { $0.side == .left || $0.side == .both }
-        let rightOn = kits.contains { $0.side == .right || $0.side == .both }
+        let split = garage.hasSplitSides(zone)
         return HStack(spacing: 4) {
-            sideDot("L", on: leftOn, missing: kits.isEmpty)
-            sideDot("R", on: rightOn, missing: kits.isEmpty)
+            sideDot("L", zone: zone, side: .left, kits: kits, split: split)
+            sideDot("R", zone: zone, side: .right, kits: kits, split: split)
         }
     }
 
-    private func sideDot(_ title: String, on: Bool, missing: Bool) -> some View {
-        Text(title)
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(on ? Color.white : Color.white.opacity(0.35))
-            .frame(maxWidth: 36)
-            .frame(height: 22)
-            .background(on ? shinnoRed.opacity(0.28) : Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(on ? shinnoRed.opacity(0.7) : Color.white.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: missing ? [3, 2] : []))
-            )
+    private func sideDot(_ title: String, zone: ZoneKind, side: KitSide, kits: [PairedController], split: Bool) -> some View {
+        let present = kits.contains { $0.side == side || $0.side == .both }
+        let chosen = garage.target == .side(zone, side) || garage.target == .zone(zone)
+        return Button {
+            guard split else {
+                garage.target = .zone(zone)
+                return
+            }
+            garage.target = garage.target == .side(zone, side) ? .zone(zone) : .side(zone, side)
+        } label: {
+            Text(title)
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(present ? Color.white : Color.white.opacity(0.35))
+                .frame(maxWidth: 36)
+                .frame(height: 22)
+                .background(chosen && present ? shinnoRed.opacity(0.45) : Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(chosen && present ? shinnoRed.opacity(0.9) : Color.white.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: kits.isEmpty ? [3, 2] : []))
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(kits.isEmpty)
+        .accessibilityLabel("\(zone.title) \(side.title)")
     }
 }
 

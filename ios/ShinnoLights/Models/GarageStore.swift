@@ -80,11 +80,20 @@ enum KitSide: String, Codable, CaseIterable, Identifiable {
 enum ControlTarget: Equatable, Hashable {
     case all
     case zone(ZoneKind)
+    case side(ZoneKind, KitSide)
 
     var title: String {
         switch self {
         case .all: return "All lights"
         case .zone(let zone): return zone.title
+        case .side(let zone, let side): return "\(zone.title) · \(side.title)"
+        }
+    }
+
+    var zone: ZoneKind? {
+        switch self {
+        case .all: return nil
+        case .zone(let zone), .side(let zone, _): return zone
         }
     }
 }
@@ -120,7 +129,50 @@ struct SpeedBand: Codable, Equatable, Identifiable {
     var colorName: String
     var brightness: Int
     var pathSpeed: Int
+    var effectSpeed: Int
     var queue: [SpeedQueueStep]
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, minMph, maxMph, color, colorName, brightness, pathSpeed, effectSpeed, queue
+    }
+
+    init(
+        id: String,
+        name: String,
+        minMph: Double,
+        maxMph: Double?,
+        color: RGB,
+        colorName: String,
+        brightness: Int,
+        pathSpeed: Int,
+        effectSpeed: Int = 50,
+        queue: [SpeedQueueStep]
+    ) {
+        self.id = id
+        self.name = name
+        self.minMph = minMph
+        self.maxMph = maxMph
+        self.color = color
+        self.colorName = colorName
+        self.brightness = brightness
+        self.pathSpeed = pathSpeed
+        self.effectSpeed = effectSpeed
+        self.queue = queue
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = try box.decode(String.self, forKey: .id)
+        name = try box.decode(String.self, forKey: .name)
+        minMph = try box.decode(Double.self, forKey: .minMph)
+        maxMph = try box.decodeIfPresent(Double.self, forKey: .maxMph)
+        color = try box.decode(RGB.self, forKey: .color)
+        colorName = try box.decode(String.self, forKey: .colorName)
+        brightness = try box.decode(Int.self, forKey: .brightness)
+        pathSpeed = try box.decode(Int.self, forKey: .pathSpeed)
+        effectSpeed = try box.decodeIfPresent(Int.self, forKey: .effectSpeed) ?? 50
+        queue = try box.decode([SpeedQueueStep].self, forKey: .queue)
+    }
 
     var rangeLabel: String {
         if let maxMph {
@@ -202,6 +254,7 @@ struct SpeedDriveConfig: Codable, Equatable {
                 colorName: "Ice",
                 brightness: 25,
                 pathSpeed: 30,
+                effectSpeed: 25,
                 queue: []
             ),
             SpeedBand(
@@ -213,6 +266,7 @@ struct SpeedDriveConfig: Codable, Equatable {
                 colorName: "Red",
                 brightness: 50,
                 pathSpeed: 55,
+                effectSpeed: 55,
                 queue: [
                     SpeedQueueStep(id: "city-1", title: "Red Running", effectName: "Red Running", pathId: nil, seconds: 8),
                     SpeedQueueStep(id: "city-2", title: "Sweep", effectName: nil, pathId: "sweep", seconds: 6),
@@ -228,6 +282,7 @@ struct SpeedDriveConfig: Codable, Equatable {
                 colorName: "White",
                 brightness: 100,
                 pathSpeed: 85,
+                effectSpeed: 80,
                 queue: [
                     SpeedQueueStep(id: "hwy-1", title: "Around", effectName: nil, pathId: "around", seconds: 8),
                     SpeedQueueStep(id: "hwy-2", title: "7-Color Strobe", effectName: "7-Color Strobe", pathId: nil, seconds: 5),
@@ -263,9 +318,10 @@ struct AppSettings: Codable, Equatable {
     var rememberDevices = true
     var car: CarKind = .q50
     var speedDriveConfig: SpeedDriveConfig = .standard
+    var daySchedule: DaySchedule = .standard
 
     enum CodingKeys: String, CodingKey {
-        case speedDrive, autoAdd, autoConnect, rememberDevices, car, speedDriveConfig
+        case speedDrive, autoAdd, autoConnect, rememberDevices, car, speedDriveConfig, daySchedule
     }
 
     init() {}
@@ -278,6 +334,7 @@ struct AppSettings: Codable, Equatable {
         rememberDevices = try box.decodeIfPresent(Bool.self, forKey: .rememberDevices) ?? true
         car = try box.decodeIfPresent(CarKind.self, forKey: .car) ?? .q50
         speedDriveConfig = try box.decodeIfPresent(SpeedDriveConfig.self, forKey: .speedDriveConfig) ?? .standard
+        daySchedule = try box.decodeIfPresent(DaySchedule.self, forKey: .daySchedule) ?? .standard
     }
 
     func encode(to encoder: Encoder) throws {
@@ -288,6 +345,47 @@ struct AppSettings: Codable, Equatable {
         try box.encode(rememberDevices, forKey: .rememberDevices)
         try box.encode(car, forKey: .car)
         try box.encode(speedDriveConfig, forKey: .speedDriveConfig)
+        try box.encode(daySchedule, forKey: .daySchedule)
+    }
+}
+
+struct DayPeriod: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    /// Minutes after midnight when this look starts.
+    var startMinute: Int
+    var power: Bool
+    var brightness: Int
+    var color: RGB
+    var colorName: String
+    /// Nil keeps a solid color. A name runs that animation.
+    var effectName: String?
+    var effectSpeed: Int
+
+    var startLabel: String {
+        String(format: "%d:%02d", startMinute / 60, startMinute % 60)
+    }
+}
+
+struct DaySchedule: Codable, Equatable {
+    var enabled: Bool
+    var periods: [DayPeriod]
+
+    static let standard = DaySchedule(
+        enabled: false,
+        periods: [
+            DayPeriod(id: "morning", name: "Morning", startMinute: 6 * 60, power: true, brightness: 55, color: RGB(r: 255, g: 252, b: 245), colorName: "White", effectName: nil, effectSpeed: 40),
+            DayPeriod(id: "day", name: "Day", startMinute: 9 * 60, power: true, brightness: 80, color: RGB(r: 196, g: 18, b: 32), colorName: "Red", effectName: nil, effectSpeed: 50),
+            DayPeriod(id: "evening", name: "Evening", startMinute: 17 * 60, power: true, brightness: 60, color: RGB(r: 255, g: 150, b: 30), colorName: "Amber", effectName: "Red Running", effectSpeed: 45),
+            DayPeriod(id: "night", name: "Night", startMinute: 22 * 60, power: true, brightness: 25, color: RGB(r: 40, g: 210, b: 255), colorName: "Ice", effectName: nil, effectSpeed: 25),
+        ]
+    )
+
+    func period(at date: Date, calendar: Calendar = .current) -> DayPeriod? {
+        guard !periods.isEmpty else { return nil }
+        let minute = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        let ordered = periods.sorted { $0.startMinute < $1.startMinute }
+        return ordered.last { $0.startMinute <= minute } ?? ordered.last
     }
 }
 
@@ -334,12 +432,7 @@ final class GarageStore: ObservableObject {
     private var garageByCar: [CarKind: [PairedController]] = [:]
 
     var selected: [PairedController] {
-        switch target {
-        case .all:
-            return controllers
-        case .zone(let zone):
-            return controllers.filter { $0.zone == zone }
-        }
+        controllers.filter { matchesTarget($0) }
     }
 
     func deviceCount(for car: CarKind) -> Int {
@@ -657,23 +750,60 @@ final class GarageStore: ObservableObject {
 
     func applySpeedBand(_ band: SpeedBand, stepIndex: Int) {
         let config = settings.speedDriveConfig
+        let previous = target
         target = .all
-        if config.allows(.color) {
-            setColor(band.color)
-        }
-        if config.allows(.brightness) {
-            setBrightness(band.brightness)
-        }
+        defer { target = previous }
         if config.allows(.pathSpeed) {
             pathSpeed = band.pathSpeed
         }
         let step = band.queue.indices.contains(stepIndex) ? band.queue[stepIndex] : band.queue.first
-        // Empty queue: solid color. One step, or Queues off: hold the first animation.
-        // Two or more steps with Queues and Animations on: play the current step; the monitor advances it.
-        if config.loopsQueues, band.queue.count > 1 {
-            applySpeedStep(step)
-        } else if config.playsAnimations, let step = band.queue.first {
-            applySpeedStep(step)
+        let animating = (config.loopsQueues && band.queue.count > 1) || (config.playsAnimations && band.queue.first != nil)
+        // Start the animation directly. A solid color write first is what flashed between queue steps.
+        if animating {
+            if config.allows(.color) {
+                rememberColor(band.color)
+            }
+            if config.loopsQueues, band.queue.count > 1 {
+                applySpeedStep(step)
+            } else {
+                applySpeedStep(band.queue.first)
+            }
+            setEffectSpeed(band.effectSpeed)
+            if config.allows(.brightness) {
+                setBrightness(band.brightness)
+            }
+        } else {
+            if config.allows(.color) {
+                setColor(band.color)
+            }
+            if config.allows(.brightness) {
+                setBrightness(band.brightness)
+            }
+        }
+    }
+
+    /// Store the band color for the next solid look without writing a solid frame over the animation.
+    private func rememberColor(_ rgb: RGB) {
+        for index in controllers.indices where matchesTarget(controllers[index]) {
+            controllers[index].color = rgb
+        }
+    }
+
+    func applyDayPeriod(_ period: DayPeriod) {
+        let previous = target
+        target = .all
+        defer { target = previous }
+        guard period.power else {
+            setPower(false)
+            return
+        }
+        if let name = period.effectName, let effect = effect(named: name) {
+            setEffect(effect.id)
+            setEffectSpeed(period.effectSpeed)
+            setBrightness(period.brightness)
+        } else {
+            setColor(period.color)
+            setBrightness(period.brightness)
         }
     }
 
@@ -688,7 +818,7 @@ final class GarageStore: ObservableObject {
         stopPath()
         settings.car = car
         controllers = garageByCar[car] ?? []
-        if case .zone(let zone) = target, !car.kitZones.contains(zone), zone != .custom {
+        if let zone = target.zone, !car.kitZones.contains(zone), zone != .custom {
             target = .all
         }
         persist()
@@ -751,10 +881,17 @@ final class GarageStore: ObservableObject {
         }
     }
 
-    private func matchesTarget(_ controller: PairedController) -> Bool {
+    func matchesTarget(_ controller: PairedController) -> Bool {
         switch target {
-        case .all: return true
-        case .zone(let zone): return controller.zone == zone
+        case .all:
+            return true
+        case .zone(let zone):
+            return controller.zone == zone
+        case .side(let zone, let side):
+            guard controller.zone == zone else { return false }
+            // One controller wired to both sides cannot be split, so either side still reaches it.
+            if controller.side == .both || controller.side == .center { return true }
+            return controller.side == side
         }
     }
 
@@ -959,7 +1096,7 @@ final class GarageStore: ObservableObject {
         var wrote = false
         for index in controllers.indices {
             let id = controllers[index].id
-            if case .zone(let zone) = target, controllers[index].zone != zone { continue }
+            if !matchesTarget(controllers[index]) { continue }
             guard let peripheral = hub.peripheral(id: id) else { continue }
             let model = ElkProtocol.resolve(
                 name: controllers[index].advertisedName,
@@ -969,7 +1106,7 @@ final class GarageStore: ObservableObject {
             wrote = true
         }
         if !wrote, !controllers.isEmpty {
-            lastError = "No linked device for this zone. Open Scan, add the device, then try again."
+            lastError = "No linked device for this selection. Open Scan, add the device, then try again."
         }
     }
 

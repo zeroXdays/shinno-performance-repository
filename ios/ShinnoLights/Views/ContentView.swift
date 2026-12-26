@@ -20,6 +20,7 @@ enum OverlayScreen: Hashable {
 
 struct ContentView: View {
     @EnvironmentObject var garage: GarageStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .color
     @State private var overlay: OverlayScreen?
 
@@ -85,16 +86,89 @@ struct ContentView: View {
                 garage.target = .zone(.emblem)
             }
             SpeedDriveMonitor.shared.sync(garage: garage)
+            DayScheduleMonitor.shared.sync(garage: garage)
         }
         .onChange(of: tab) { _, _ in
             garage.hub.startScan()
         }
         .onChange(of: garage.settings.speedDrive) { _, _ in
             SpeedDriveMonitor.shared.sync(garage: garage)
+            DayScheduleMonitor.shared.sync(garage: garage)
         }
         .onChange(of: garage.settings.speedDriveConfig) { _, _ in
             SpeedDriveMonitor.shared.sync(garage: garage)
         }
+        .onChange(of: garage.settings.daySchedule) { _, _ in
+            DayScheduleMonitor.shared.sync(garage: garage)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                DayScheduleMonitor.shared.sync(garage: garage)
+            }
+        }
+    }
+}
+
+private func noteManualLightChange() {
+    SpeedDriveMonitor.shared.noteManualChange()
+    DayScheduleMonitor.shared.noteManualChange()
+}
+
+struct LightTargetPicker: View {
+    @EnvironmentObject var garage: GarageStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Changing")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                Spacer()
+                Text(garage.target.title)
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    targetChip("All", selected: garage.target == .all) { garage.target = .all }
+                    ForEach(garage.settings.car.kitZones) { zone in
+                        targetChip(zone.title, selected: garage.target.zone == zone) {
+                            garage.target = .zone(zone)
+                        }
+                    }
+                }
+            }
+            if let zone = garage.target.zone, zone == .mirrors || zone == .bumper {
+                if garage.hasSplitSides(zone) {
+                    HStack(spacing: 6) {
+                        targetChip("Both sides", selected: garage.target == .zone(zone)) {
+                            garage.target = .zone(zone)
+                        }
+                        targetChip("Left", selected: garage.target == .side(zone, .left)) {
+                            garage.target = .side(zone, .left)
+                        }
+                        targetChip("Right", selected: garage.target == .side(zone, .right)) {
+                            garage.target = .side(zone, .right)
+                        }
+                    }
+                } else {
+                    Text("One controller runs both sides here. Add a second kit to change Left and Right separately.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                }
+            }
+        }
+    }
+
+    private func targetChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.65))
+                .background(selected ? shinnoRed : Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -272,17 +346,13 @@ struct BluetoothBanner: View {
 struct ColorScreen: View {
     @EnvironmentObject var garage: GarageStore
     @ObservedObject private var speedDrive = SpeedDriveMonitor.shared
+    @ObservedObject private var daySchedule = DayScheduleMonitor.shared
     @Binding var tab: AppTab
     @Binding var overlay: OverlayScreen?
 
     private var live: PairedController? { garage.selected.first ?? garage.controllers.first }
     private var powerOn: Bool { garage.selected.isEmpty ? false : garage.selected.allSatisfy(\.power) }
-    private var zoneTitle: String {
-        switch garage.target {
-        case .all: return "All lights"
-        case .zone(let zone): return zone.title
-        }
-    }
+    private var zoneTitle: String { garage.target.title }
     private var zoneMeta: String {
         let car = garage.settings.car.title
         if garage.settings.car == .g37 { return "\(car) · emblem only" }
@@ -317,7 +387,19 @@ struct ColorScreen: View {
                     .padding(.horizontal, 16)
                 }
 
+                if garage.settings.daySchedule.enabled, !daySchedule.statusLine.isEmpty {
+                    Text(daySchedule.statusLine)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                }
+
                 VehicleStageView()
+                    .environmentObject(garage)
+                    .padding(.horizontal, 16)
+
+                LightTargetPicker()
                     .environmentObject(garage)
                     .padding(.horizontal, 16)
 
@@ -344,7 +426,7 @@ struct ColorScreen: View {
                             .foregroundStyle(Color.white.opacity(0.62))
                     }
                     Button {
-                        SpeedDriveMonitor.shared.noteManualChange()
+                        noteManualLightChange()
                         garage.setPower(!powerOn)
                     } label: {
                         Image(systemName: "power")
@@ -375,7 +457,7 @@ struct ColorScreen: View {
                         value: Binding(
                             get: { Double(live?.brightness ?? 50) },
                             set: {
-                                SpeedDriveMonitor.shared.noteManualChange()
+                                noteManualLightChange()
                                 garage.setBrightness(Int($0.rounded()))
                             }
                         ),
@@ -402,11 +484,11 @@ struct ColorScreen: View {
                     ColorWheelView(
                         color: live?.color ?? RGB(r: 196, g: 18, b: 32),
                         onChange: {
-                            SpeedDriveMonitor.shared.noteManualChange()
+                            noteManualLightChange()
                             garage.setColor($0, delivery: .live)
                         },
                         onCommit: {
-                            SpeedDriveMonitor.shared.noteManualChange()
+                            noteManualLightChange()
                             garage.setColor($0, delivery: .commit)
                         }
                     )
@@ -419,7 +501,7 @@ struct ColorScreen: View {
                     HStack(spacing: 8) {
                         ForEach(Self.swatches, id: \.hex) { swatch in
                             Button {
-                                SpeedDriveMonitor.shared.noteManualChange()
+                                noteManualLightChange()
                                 garage.setColor(swatch.rgb)
                             } label: {
                                 Circle()
@@ -436,7 +518,7 @@ struct ColorScreen: View {
                     HexColorField(
                         color: live?.color ?? RGB(r: 196, g: 18, b: 32),
                         onCommit: {
-                            SpeedDriveMonitor.shared.noteManualChange()
+                            noteManualLightChange()
                             garage.setColor($0)
                         }
                     )
@@ -454,7 +536,7 @@ struct ColorScreen: View {
     private func preset(_ percent: Int, _ label: String) -> some View {
         let on = live?.brightness == percent
         return Button {
-            SpeedDriveMonitor.shared.noteManualChange()
+            noteManualLightChange()
             garage.setBrightness(percent)
         } label: {
             VStack(spacing: 2) {
@@ -526,6 +608,10 @@ struct ModesScreen: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 ShinnoHeader(subtitle: "Modes", trailing: .connected)
+
+                LightTargetPicker()
+                    .environmentObject(garage)
+                    .padding(.horizontal, 16)
 
                 nowPlaying
                     .padding(.horizontal, 16)
@@ -629,6 +715,9 @@ struct ModesScreen: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(activePath?.name ?? currentEffect?.name ?? "No mode selected")
                         .font(.system(size: 14, weight: .semibold))
+                    Text(garage.activePathId == nil ? "Changing \(garage.target.title)" : "Path runs across the car")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.55))
                     Text(activePath?.blurb ?? currentEffect.map { EffectsCatalog.summary(for: $0) } ?? "Choose a mode below")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.62))
@@ -662,7 +751,7 @@ struct ModesScreen: View {
                 value: Binding(
                     get: { Double(speed) },
                     set: { value in
-                        SpeedDriveMonitor.shared.noteManualChange()
+                        noteManualLightChange()
                         if garage.activePathId != nil || browser == .paths {
                             garage.pathSpeed = Int(value.rounded())
                         } else {
@@ -680,6 +769,12 @@ struct ModesScreen: View {
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Color.white.opacity(0.4))
+            HStack(spacing: 8) {
+                speedPreset(25, "Slow")
+                speedPreset(50, "Medium")
+                speedPreset(80, "Fast")
+                speedPreset(100, "Max")
+            }
         }
         .padding(16)
         .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -698,7 +793,8 @@ struct ModesScreen: View {
                 tab = .scan
                 return
             }
-            SpeedDriveMonitor.shared.noteManualChange()
+            noteManualLightChange()
+            if garage.activePathId != nil { garage.stopPath() }
             garage.setEffect(effect.id)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -735,7 +831,7 @@ struct ModesScreen: View {
                 tab = .scan
                 return
             }
-            SpeedDriveMonitor.shared.noteManualChange()
+            noteManualLightChange()
             if garage.activePathId == path.id {
                 garage.stopPath()
             } else {
@@ -769,6 +865,27 @@ struct ModesScreen: View {
         }
         .buttonStyle(.plain)
         .disabled(locked)
+    }
+
+    private func speedPreset(_ value: Int, _ title: String) -> some View {
+        let on = speed == value
+        return Button {
+            noteManualLightChange()
+            if garage.activePathId != nil || browser == .paths {
+                garage.pathSpeed = value
+            } else {
+                garage.setEffectSpeed(value)
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .foregroundStyle(on ? Color.black : Color.white.opacity(0.7))
+                .background(on ? Color.white : Color(white: 0.16), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(garage.controllers.isEmpty)
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -1086,7 +1203,7 @@ struct DevicesScreen: View {
 
     private func sideHelp(_ controller: PairedController, peers: Int) -> String {
         if peers < 2 {
-            return "One controller runs both sides. Add a second controller to pick Left or Right."
+            return "One controller runs both sides. Add a second controller to pick Left or Right, then change each side on Color and Modes."
         }
         if controller.side == .left { return "This kit is the left side. Keep the other on Right." }
         if controller.side == .right { return "This kit is the right side. Keep the other on Left." }
@@ -1183,6 +1300,11 @@ final class SpeedDriveMonitor: NSObject, ObservableObject, CLLocationManagerDele
     private var queueTask: Task<Void, Never>?
     private var lastMph: Double = 0
     private var recentMph: [Double] = []
+
+    /// Schedule changes wait while Speed Drive is actively driving the lights.
+    var movingUnderSpeedDrive: Bool {
+        garage?.settings.speedDrive == true && lastMph >= 5
+    }
 
     override init() {
         super.init()
@@ -1344,5 +1466,64 @@ struct HexColorField: View {
         } else {
             draft = color.hex
         }
+    }
+}
+
+@MainActor
+final class DayScheduleMonitor: ObservableObject {
+    static let shared = DayScheduleMonitor()
+    @Published var statusLine = ""
+    private weak var garage: GarageStore?
+    private var timer: Timer?
+    private var activeId = ""
+    private var appliedKey = ""
+    private var manualHold = false
+
+    func noteManualChange() {
+        guard garage?.settings.daySchedule.enabled == true else { return }
+        manualHold = true
+        statusLine = "Schedule · manual until the next time change"
+    }
+
+    func sync(garage: GarageStore) {
+        self.garage = garage
+        timer?.invalidate()
+        timer = nil
+        appliedKey = ""
+        guard garage.settings.daySchedule.enabled else {
+            statusLine = ""
+            activeId = ""
+            manualHold = false
+            return
+        }
+        applyIfNeeded()
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.applyIfNeeded()
+            }
+        }
+    }
+
+    private func applyIfNeeded() {
+        guard let garage, garage.settings.daySchedule.enabled else { return }
+        if SpeedDriveMonitor.shared.movingUnderSpeedDrive {
+            statusLine = "Schedule waits while Speed Drive is moving"
+            return
+        }
+        guard let period = garage.settings.daySchedule.period(at: Date()) else { return }
+        if period.id != activeId {
+            activeId = period.id
+            manualHold = false
+            appliedKey = ""
+        }
+        if manualHold {
+            statusLine = "Schedule · manual until the next time change"
+            return
+        }
+        let key = "\(period.id)-\(period.startMinute)-\(period.power)-\(period.brightness)-\(period.colorName)-\(period.effectName ?? "solid")-\(period.effectSpeed)"
+        statusLine = "Schedule · \(period.name) · \(period.startLabel)"
+        guard key != appliedKey, !garage.controllers.isEmpty else { return }
+        appliedKey = key
+        garage.applyDayPeriod(period)
     }
 }
