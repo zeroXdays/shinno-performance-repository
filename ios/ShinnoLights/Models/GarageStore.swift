@@ -580,10 +580,7 @@ final class GarageStore: ObservableObject {
         loadSettings()
         load()
         hub.onReady = { [weak self] in
-            guard let self else { return }
-            if self.settings.autoConnect {
-                self.restoreConnections()
-            }
+            self?.resumeAutoConnect()
         }
         hub.onConnected = { [weak self] id in
             guard let self, let index = self.controllers.firstIndex(where: { $0.id == id }) else { return }
@@ -638,9 +635,17 @@ final class GarageStore: ObservableObject {
         lastAutoConnect = settings.autoConnect
         hub.setAutoReconnect(settings.autoConnect)
         startReconnectWatch()
-        if hub.bluetoothReady, settings.autoConnect {
-            restoreConnections()
-        }
+        resumeAutoConnect()
+    }
+
+    /// Auto-reconnect stays on across launches. If it is on and kits are saved, scan and connect them.
+    func resumeAutoConnect() {
+        guard settings.autoConnect else { return }
+        hub.setAutoReconnect(true)
+        hub.requestBluetoothAccess()
+        hub.startScan()
+        guard !controllers.isEmpty else { return }
+        restoreConnections()
     }
 
     private func startReconnectWatch() {
@@ -755,7 +760,16 @@ final class GarageStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         hub.startScan()
-        guard let peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id }) else {
+        var peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id })
+        if peripheral == nil {
+            for _ in 0..<10 {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                hub.startScan()
+                peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id })
+                if peripheral != nil { break }
+            }
+        }
+        guard let peripheral else {
             if reportError {
                 lastError = "That device is not nearby. Power it and wait for Scan to find it."
             }

@@ -113,7 +113,7 @@ struct SettingsView: View {
                     VStack(spacing: 0) {
                         toggleRow(
                             "Auto-reconnect",
-                            "Reconnect and restore the last look.",
+                            "On launch, find saved kits and connect them.",
                             isOn: $garage.settings.autoConnect
                         )
                         toggleRow(

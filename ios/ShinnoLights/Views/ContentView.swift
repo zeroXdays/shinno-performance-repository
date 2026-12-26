@@ -96,7 +96,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            garage.hub.startScan()
+            garage.resumeAutoConnect()
             if case .all = garage.target, garage.settings.car.kitZones.contains(.emblem) {
                 garage.target = .zone(.emblem)
             }
@@ -118,6 +118,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                garage.resumeAutoConnect()
                 SpeedDriveMonitor.shared.sync(garage: garage)
                 DayScheduleMonitor.shared.sync(garage: garage)
             } else {
