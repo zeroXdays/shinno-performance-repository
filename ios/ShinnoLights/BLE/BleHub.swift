@@ -62,6 +62,8 @@ final class BleHub: NSObject, ObservableObject {
     private var shouldReconnect: Set<UUID> = []
     private var retryWork = Set<UUID>()
     private var lastConnectAttempt: [UUID: Date] = [:]
+    private var connectStarted: [UUID: Date] = [:]
+    private var autoReconnect = true
     /// Serial GATT writes — LEDDMX withResponse drops anything until didWrite returns.
     private var writeQueues: [UUID: [QueuedWrite]] = [:]
     private var writeInFlight: Set<UUID> = []
@@ -212,12 +214,31 @@ final class BleHub: NSObject, ObservableObject {
         shouldReconnect.formUnion(ids)
     }
 
+    func setAutoReconnect(_ enabled: Bool) {
+        autoReconnect = enabled
+        if !enabled {
+            shouldReconnect.removeAll()
+        }
+    }
+
+    /// Saved kits are often missing from `retrievePeripherals` until Scan sees them again.
+    func knownPeripheral(id: UUID) -> CBPeripheral? {
+        if let live = peripherals[id] { return live }
+        guard central.state == .poweredOn else { return nil }
+        guard let retrieved = central.retrievePeripherals(withIdentifiers: [id]).first else { return nil }
+        peripherals[id] = retrieved
+        retrieved.delegate = self
+        return retrieved
+    }
+
     func restore(_ ids: [UUID]) {
+        guard autoReconnect else { return }
         guard central.state == .poweredOn else {
             remember(ids)
             return
         }
         remember(ids)
+        startScan()
         let retrieved = central.retrievePeripherals(withIdentifiers: ids)
         for peripheral in retrieved {
             peripherals[peripheral.identifier] = peripheral
@@ -230,18 +251,30 @@ final class BleHub: NSObject, ObservableObject {
     }
 
     private func connectIfNeeded(_ peripheral: CBPeripheral) {
-        guard shouldReconnect.contains(peripheral.identifier) else { return }
+        guard autoReconnect, shouldReconnect.contains(peripheral.identifier) else { return }
         guard central.state == .poweredOn else { return }
         peripherals[peripheral.identifier] = peripheral
         peripheral.delegate = self
         switch peripheral.state {
-        case .connected, .connecting:
+        case .connected:
+            connectStarted[peripheral.identifier] = nil
+            return
+        case .connecting:
+            let started = connectStarted[peripheral.identifier] ?? Date()
+            connectStarted[peripheral.identifier] = started
+            if Date().timeIntervalSince(started) > 8 {
+                connectStarted[peripheral.identifier] = nil
+                central.cancelPeripheralConnection(peripheral)
+                scheduleRetry(peripheral)
+            }
             return
         default:
             if let last = lastConnectAttempt[peripheral.identifier], Date().timeIntervalSince(last) < 3 {
+                scheduleRetry(peripheral)
                 return
             }
             lastConnectAttempt[peripheral.identifier] = Date()
+            connectStarted[peripheral.identifier] = Date()
             central.connect(peripheral, options: nil)
         }
     }
@@ -265,6 +298,8 @@ final class BleHub: NSObject, ObservableObject {
 
     func forget(_ id: UUID) {
         shouldReconnect.remove(id)
+        connectStarted[id] = nil
+        lastConnectAttempt[id] = nil
         if let peripheral = peripherals[id] {
             central.cancelPeripheralConnection(peripheral)
         }
@@ -284,6 +319,7 @@ final class BleHub: NSObject, ObservableObject {
 
     func disconnect(_ id: UUID) {
         shouldReconnect.remove(id)
+        connectStarted[id] = nil
         if let peripheral = peripherals[id] {
             central.cancelPeripheralConnection(peripheral)
         }
@@ -292,7 +328,9 @@ final class BleHub: NSObject, ObservableObject {
     func connect(_ peripheral: CBPeripheral) async throws {
         peripherals[peripheral.identifier] = peripheral
         peripheral.delegate = self
-        shouldReconnect.insert(peripheral.identifier)
+        if autoReconnect {
+            shouldReconnect.insert(peripheral.identifier)
+        }
         if peripheral.state == .connected, writeChars[peripheral.identifier] != nil {
             return
         }
@@ -562,12 +600,15 @@ extension BleHub: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connectStarted[peripheral.identifier] = nil
         let name = displayName(for: peripheral.identifier)
         status = "Connected \(name)"
         peripheral.discoverServices(nil)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        connectStarted[peripheral.identifier] = nil
+        lastConnectAttempt[peripheral.identifier] = nil
         connectWaiters.removeValue(forKey: peripheral.identifier)?.resume(throwing: error ?? BleError.timeout)
         scheduleRetry(peripheral)
     }
@@ -583,10 +624,13 @@ extension BleHub: CBCentralManagerDelegate {
         writeWatchdogs[peripheral.identifier]?.cancel()
         writeWatchdogs[peripheral.identifier] = nil
         onDisconnected?(peripheral.identifier)
+        connectStarted[peripheral.identifier] = nil
+        lastConnectAttempt[peripheral.identifier] = nil
         if shouldReconnect.contains(peripheral.identifier) {
             let name = displayName(for: peripheral.identifier)
             status = "Reconnecting \(name)"
-            central.connect(peripheral, options: nil)
+            connectIfNeeded(peripheral)
+            scheduleRetry(peripheral)
         }
     }
 }

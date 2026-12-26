@@ -570,6 +570,10 @@ final class GarageStore: ObservableObject {
     private static let garageByCarKey = "shinno-garage-by-car-v1"
     private static let settingsKey = "shinno-settings-v1"
     private var bag = Set<AnyCancellable>()
+    private var reconnectTimer: Timer?
+    /// Kits the owner disconnected by hand. Auto-reconnect leaves these alone until Connect.
+    private var heldDisconnected: Set<UUID> = []
+    private var lastAutoConnect = true
 
     init() {
         loadSettings()
@@ -588,6 +592,9 @@ final class GarageStore: ObservableObject {
         hub.onDisconnected = { [weak self] id in
             guard let self, let index = self.controllers.firstIndex(where: { $0.id == id }) else { return }
             self.controllers[index].connected = false
+            if self.settings.autoConnect, !self.heldDisconnected.contains(id) {
+                self.restoreConnections()
+            }
         }
         // Forward hub BLE publishes so Scan/Devices refresh even when adopt
         // does not change the controllers array.
@@ -612,12 +619,34 @@ final class GarageStore: ObservableObject {
             .store(in: &bag)
         $settings
             .dropFirst()
-            .sink { [weak self] _ in
-                self?.persistSettings()
+            .sink { [weak self] settings in
+                guard let self else { return }
+                self.persistSettings()
+                guard settings.autoConnect != self.lastAutoConnect else { return }
+                self.lastAutoConnect = settings.autoConnect
+                self.hub.setAutoReconnect(settings.autoConnect)
+                if settings.autoConnect {
+                    self.heldDisconnected.removeAll()
+                    self.restoreConnections()
+                }
             }
             .store(in: &bag)
+        lastAutoConnect = settings.autoConnect
+        hub.setAutoReconnect(settings.autoConnect)
+        startReconnectWatch()
         if hub.bluetoothReady, settings.autoConnect {
             restoreConnections()
+        }
+    }
+
+    private func startReconnectWatch() {
+        reconnectTimer?.invalidate()
+        reconnectTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.settings.autoConnect, !self.controllers.isEmpty else { return }
+                self.hub.startScan()
+                self.restoreConnections()
+            }
         }
     }
 
@@ -703,7 +732,9 @@ final class GarageStore: ObservableObject {
     }
 
     func restoreConnections() {
-        hub.restore(controllers.map(\.id))
+        guard settings.autoConnect else { return }
+        let ids = controllers.map(\.id).filter { !heldDisconnected.contains($0) }
+        hub.restore(ids)
     }
 
     func pushLastLook(_ id: UUID) {
@@ -744,7 +775,9 @@ final class GarageStore: ObservableObject {
     }
 
     func connect(_ id: UUID) async {
-        guard let peripheral = hub.peripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id }) else {
+        heldDisconnected.remove(id)
+        hub.startScan()
+        guard let peripheral = hub.knownPeripheral(id: id) ?? hub.discovered.first(where: { $0.identifier == id }) else {
             lastError = "That device is not nearby. Power it and wait for Scan to find it."
             return
         }
@@ -757,6 +790,7 @@ final class GarageStore: ObservableObject {
     }
 
     func disconnect(_ id: UUID) {
+        heldDisconnected.insert(id)
         hub.disconnect(id)
         if let index = controllers.firstIndex(where: { $0.id == id }) {
             controllers[index].connected = false
@@ -764,6 +798,7 @@ final class GarageStore: ObservableObject {
     }
 
     func forget(_ id: UUID) {
+        heldDisconnected.remove(id)
         let zone = controllers.first(where: { $0.id == id })?.zone
         hub.forget(id)
         controllers.removeAll { $0.id == id }
@@ -772,6 +807,7 @@ final class GarageStore: ObservableObject {
     }
 
     func forgetAll() {
+        heldDisconnected.removeAll()
         for controller in controllers {
             hub.forget(controller.id)
         }
