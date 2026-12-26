@@ -174,6 +174,20 @@ struct SpeedBand: Codable, Equatable, Identifiable {
         queue = try box.decode([SpeedQueueStep].self, forKey: .queue)
     }
 
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(id, forKey: .id)
+        try box.encode(name, forKey: .name)
+        try box.encode(minMph, forKey: .minMph)
+        try box.encodeIfPresent(maxMph, forKey: .maxMph)
+        try box.encode(color, forKey: .color)
+        try box.encode(colorName, forKey: .colorName)
+        try box.encode(brightness, forKey: .brightness)
+        try box.encode(pathSpeed, forKey: .pathSpeed)
+        try box.encode(effectSpeed, forKey: .effectSpeed)
+        try box.encode(queue, forKey: .queue)
+    }
+
     var rangeLabel: String {
         if let maxMph {
             return "\(Int(minMph))–\(Int(maxMph)) mph"

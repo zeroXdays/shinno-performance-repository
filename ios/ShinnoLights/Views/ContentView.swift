@@ -109,6 +109,7 @@ struct ContentView: View {
     }
 }
 
+@MainActor
 private func noteManualLightChange() {
     SpeedDriveMonitor.shared.noteManualChange()
     DayScheduleMonitor.shared.noteManualChange()
