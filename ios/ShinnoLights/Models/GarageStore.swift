@@ -1231,14 +1231,15 @@ final class GarageStore: ObservableObject {
         }
     }
 
-    /// Lights one side white and turns the other side of that zone off, then restores the previous look.
-    func identifySide(_ zone: ZoneKind, side: KitSide) {
+    /// Flashes one kit white so the owner can see which physical light it is, then restores the previous look.
+    func identifyDevice(_ id: UUID) {
         stopPath()
         let snapshot = controllers
-        for index in controllers.indices where controllers[index].zone == zone {
-            let id = controllers[index].id
-            guard let peripheral = hub.peripheral(id: id) else { continue }
-            let match = controllers[index].side == side
+        guard let target = controllers.first(where: { $0.id == id }) else { return }
+        for index in controllers.indices where controllers[index].zone == target.zone {
+            let kitId = controllers[index].id
+            guard let peripheral = hub.peripheral(id: kitId) else { continue }
+            let match = kitId == id
             let name = controllers[index].advertisedName
             if match {
                 controllers[index].power = true
@@ -1281,16 +1282,6 @@ final class GarageStore: ObservableObject {
                         solidColorFrames(model: model, rgb: saved.color, brightness: saved.brightness)
                     }
                 }
-            }
-        }
-    }
-
-    func swapSides(_ zone: ZoneKind) {
-        for index in controllers.indices where controllers[index].zone == zone {
-            if controllers[index].side == .left {
-                controllers[index].side = .right
-            } else if controllers[index].side == .right {
-                controllers[index].side = .left
             }
         }
     }
