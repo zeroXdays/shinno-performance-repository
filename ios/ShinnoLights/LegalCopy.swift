@@ -19,7 +19,7 @@ enum LegalCopy {
     6. On Q50, mirrors and bumper can stay on both sides with one kit, or split Left and Right after a second kit is added. The emblem stays Center.
     7. Switch cars in Garage. Each car keeps its own saved kits.
     8. Speed Drive is off until you turn it on in Settings. It reads phone speed and changes only the levers you allow. An empty queue stays a solid color, one animation holds, and a queue loops only when it has more than one step. Speed Drive starts the animation directly, without a solid-color flash between steps. Touching Color or Modes takes over until the speed band changes.
-    9. Day schedule is off until you turn it on in Settings. Each time of day can set power, brightness, color, animation, and speed for every light. Speed Drive takes over while the car is moving.
+    9. Day schedule is off until you turn it on in Settings. Add as many times as you want. Each time can set power, brightness, color, animation, and speed for every light. Speed Drive takes over while the car is moving. Speed Drive bands are also yours to add, rename, and remove.
     10. Remove a device anytime from Devices.
 
     This iPhone app talks to the hardware over Bluetooth. Lights must be used in a way that is legal and safe for driving.

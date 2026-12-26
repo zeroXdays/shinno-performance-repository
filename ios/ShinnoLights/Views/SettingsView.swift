@@ -46,17 +46,34 @@ struct SettingsView: View {
                             Text("Speed bands")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.55))
-                            Text("Bands share an edge, so each speed lands in one band. Tap a band to set its look and queue.")
+                            Text("Add as many speed bands as you want. Bands share an edge, so each speed lands in one band. Tap a band to set its look and queue.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Color.white.opacity(0.45))
                             ForEach(garage.settings.speedDriveConfig.bands) { band in
-                                Button {
-                                    editingBandId = band.id
-                                } label: {
-                                    bandCard(band)
+                                HStack(alignment: .top, spacing: 8) {
+                                    Button {
+                                        editingBandId = band.id
+                                    } label: {
+                                        bandCard(band)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if garage.settings.speedDriveConfig.bands.count > 1 {
+                                        Button("Remove") {
+                                            garage.settings.speedDriveConfig.removeBand(id: band.id)
+                                        }
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Color.white.opacity(0.7))
+                                    }
                                 }
-                                .buttonStyle(.plain)
                             }
+                            Button("Add speed") {
+                                garage.settings.speedDriveConfig.addBand()
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .buttonStyle(.plain)
                         }
                         .padding(14)
                     }
@@ -71,8 +88,28 @@ struct SettingsView: View {
                             isOn: $garage.settings.daySchedule.enabled
                         )
                         ForEach($garage.settings.daySchedule.periods) { $period in
-                            DayPeriodEditor(period: $period)
+                            VStack(alignment: .leading, spacing: 0) {
+                                DayPeriodEditor(period: $period)
+                                if garage.settings.daySchedule.periods.count > 1 {
+                                    Button("Remove time") {
+                                        garage.settings.daySchedule.removePeriod(id: period.id)
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.white.opacity(0.7))
+                                    .padding(.horizontal, 14)
+                                    .padding(.bottom, 12)
+                                }
+                            }
                         }
+                        Button("Add time") {
+                            garage.settings.daySchedule.addPeriod()
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 14)
+                        .buttonStyle(.plain)
                     }
                     .background(cardBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -317,8 +354,11 @@ struct SpeedBandEditor: View {
                             .background(Color(white: 0.12), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    Text("\(band.name) band")
-                        .font(.system(size: 22, weight: .bold))
+                    TextField("Speed name", text: Binding(
+                        get: { band.name },
+                        set: { name in update { $0.name = name } }
+                    ))
+                    .font(.system(size: 22, weight: .bold))
                 }
                 Text(band.playbackLabel(config: garage.settings.speedDriveConfig) + ". Speed Drive applies only the levers that are on. A queue loops after the second step.")
                     .font(.system(size: 13))
@@ -697,7 +737,7 @@ private struct DayPeriodEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(period.name)
+                TextField("Time name", text: $period.name)
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 DatePicker("Starts", selection: timeBinding, displayedComponents: .hourAndMinute)
@@ -785,6 +825,7 @@ private struct DayPeriodEditor: View {
                     minute = (minute + 1) % (24 * 60)
                 }
                 period.startMinute = minute
+                garage.settings.daySchedule.periods.sort { $0.startMinute < $1.startMinute }
             }
         )
     }

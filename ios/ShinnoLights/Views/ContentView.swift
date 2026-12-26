@@ -821,16 +821,12 @@ struct ModesScreen: View {
             HStack {
                 Text("SLOW")
                 Spacer()
+                Text("Type a speed from 0 to 100")
+                Spacer()
                 Text("FAST")
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Color.white.opacity(0.4))
-            HStack(spacing: 8) {
-                speedPreset(25, "Slow")
-                speedPreset(50, "Medium")
-                speedPreset(80, "Fast")
-                speedPreset(100, "Max")
-            }
         }
         .padding(16)
         .background(cardFill, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -922,27 +918,6 @@ struct ModesScreen: View {
         }
         .buttonStyle(.plain)
         .disabled(locked)
-    }
-
-    private func speedPreset(_ value: Int, _ title: String) -> some View {
-        let on = speed == value
-        return Button {
-            noteManualLightChange()
-            if garage.activePathId != nil || browser == .paths {
-                garage.pathSpeed = value
-            } else {
-                garage.setEffectSpeed(value)
-            }
-        } label: {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .foregroundStyle(on ? Color.black : Color.white.opacity(0.7))
-                .background(on ? Color.white : Color(white: 0.16), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(garage.controllers.isEmpty)
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {

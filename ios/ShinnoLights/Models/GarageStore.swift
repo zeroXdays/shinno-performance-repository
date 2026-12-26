@@ -312,6 +312,34 @@ struct SpeedDriveConfig: Codable, Equatable {
         } ?? bands.last ?? SpeedDriveConfig.standard.bands[0]
     }
 
+    mutating func addBand() {
+        normalizeBandRanges()
+        let previous = bands[bands.count - 1]
+        let start = previous.minMph + 10
+        bands[bands.count - 1].maxMph = start
+        bands.append(
+            SpeedBand(
+                id: UUID().uuidString,
+                name: "Speed \(bands.count + 1)",
+                minMph: start,
+                maxMph: nil,
+                color: previous.color,
+                colorName: previous.colorName,
+                brightness: previous.brightness,
+                pathSpeed: previous.pathSpeed,
+                effectSpeed: previous.effectSpeed,
+                queue: []
+            )
+        )
+        normalizeBandRanges()
+    }
+
+    mutating func removeBand(id: String) {
+        guard bands.count > 1, let index = bands.firstIndex(where: { $0.id == id }) else { return }
+        bands.remove(at: index)
+        normalizeBandRanges()
+    }
+
     /// Stay in the current band until speed is clearly past its edge, so GPS jitter does not flap the lights.
     func band(forMph mph: Double, holding currentId: String, slack: Double = 1.5) -> SpeedBand {
         let next = band(forMph: mph)
@@ -400,6 +428,33 @@ struct DaySchedule: Codable, Equatable {
         let minute = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
         let ordered = periods.sorted { $0.startMinute < $1.startMinute }
         return ordered.last { $0.startMinute <= minute } ?? ordered.last
+    }
+
+    mutating func addPeriod() {
+        let taken = Set(periods.map(\.startMinute))
+        var minute = 12 * 60
+        while taken.contains(minute) {
+            minute = (minute + 30) % (24 * 60)
+        }
+        periods.append(
+            DayPeriod(
+                id: UUID().uuidString,
+                name: "Time \(periods.count + 1)",
+                startMinute: minute,
+                power: true,
+                brightness: 60,
+                color: RGB(r: 196, g: 18, b: 32),
+                colorName: "Red",
+                effectName: nil,
+                effectSpeed: 50
+            )
+        )
+        periods.sort { $0.startMinute < $1.startMinute }
+    }
+
+    mutating func removePeriod(id: String) {
+        guard periods.count > 1 else { return }
+        periods.removeAll { $0.id == id }
     }
 }
 
